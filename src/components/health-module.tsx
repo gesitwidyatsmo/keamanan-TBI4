@@ -27,7 +27,11 @@ import { useOverlayClose } from "@/lib/use-overlay-close";
 import { useInfiniteSlice } from "@/lib/use-infinite-slice";
 import { StudentPicker } from "@/components/student-picker";
 import { ViewModeToggle, type ViewMode } from "@/components/view-mode-toggle";
-import { BulkActionBar, SelectAllCheckbox } from "@/components/bulk-action-bar";
+import {
+  BulkActionBar,
+  BulkConfirmModal,
+  SelectAllCheckbox,
+} from "@/components/bulk-action-bar";
 
 interface HealthModuleProps {
   students: Student[];
@@ -45,9 +49,12 @@ interface HealthModuleProps {
     illnessNote: string;
     status: UksStatus;
     notes: string;
-  }) => void;
+  }) => Promise<void> | void;
   onUpdateUksStatus: (visitId: string, status: UksStatus) => void;
-  onBulkUpdateUksStatus?: (visitIds: string[], status: UksStatus) => void;
+  onBulkUpdateUksStatus?: (
+    visitIds: string[],
+    status: UksStatus
+  ) => Promise<void> | void;
   onCreateMedicalTreatment: (data: {
     studentId: string;
     treatedAt: string;
@@ -56,7 +63,7 @@ interface HealthModuleProps {
     treatment: string;
     companion: string;
     followUp: string;
-  }) => void;
+  }) => Promise<void> | void;
 }
 
 export function HealthModule({
@@ -81,6 +88,10 @@ export function HealthModule({
   );
   const [uksSheetOpen, setUksSheetOpen] = useState(false);
   const [medSheetOpen, setMedSheetOpen] = useState(false);
+  const [pendingUksStatus, setPendingUksStatus] = useState<UksStatus | null>(
+    null
+  );
+  const [bulkSaving, setBulkSaving] = useState(false);
 
   const viewMode = controlledViewMode ?? localViewMode;
   const setViewMode = onViewModeChange ?? setLocalViewMode;
@@ -214,15 +225,22 @@ export function HealthModule({
     });
   };
 
-  const handleBulkUksStatus = (status: UksStatus) => {
+  const handleBulkUksStatus = async () => {
+    if (!pendingUksStatus) return;
     const ids = Array.from(selectedUksIds);
     if (ids.length === 0) return;
-    if (onBulkUpdateUksStatus) {
-      onBulkUpdateUksStatus(ids, status);
-    } else {
-      ids.forEach((id) => onUpdateUksStatus(id, status));
+    setBulkSaving(true);
+    try {
+      if (onBulkUpdateUksStatus) {
+        await onBulkUpdateUksStatus(ids, pendingUksStatus);
+      } else {
+        ids.forEach((id) => onUpdateUksStatus(id, pendingUksStatus));
+      }
+      setSelectedUksIds(new Set());
+      setPendingUksStatus(null);
+    } finally {
+      setBulkSaving(false);
     }
-    setSelectedUksIds(new Set());
   };
 
   return (
@@ -411,7 +429,9 @@ export function HealthModule({
                         />
                       </th>
                     )}
-                    <th className="px-3.5 py-3">Santri</th>
+                    <th className="sticky left-0 z-20 min-w-[148px] max-w-[185px] bg-slate-50 px-3.5 py-3 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:static md:max-w-none md:shadow-none">
+                    Santri
+                  </th>
                     <th className="px-3.5 py-3">Keterangan Sakit</th>
                     <th className="px-3.5 py-3">Masuk / Keluar</th>
                     <th className="px-3.5 py-3">Status</th>
@@ -441,16 +461,20 @@ export function HealthModule({
                             />
                           </td>
                         )}
-                        <td className="px-3.5 py-2.5 align-middle">
+                        <td
+                          className={`sticky left-0 z-[5] min-w-[148px] max-w-[185px] px-3.5 py-2.5 align-middle shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:static md:max-w-none md:bg-transparent md:shadow-none ${
+                            isSelected ? "bg-sky-50" : "bg-white"
+                          }`}
+                        >
                           <button
                             type="button"
                             onClick={() => onSelectStudent(stu.id)}
-                            className="text-left group"
+                            className="w-full text-left group"
                           >
-                            <p className="font-bold text-slate-900 group-hover:text-sky-700 group-hover:underline">
+                            <p className="truncate font-bold text-slate-900 group-hover:text-sky-700 group-hover:underline">
                               {stu.name}
                             </p>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="truncate text-[11px] text-slate-500">
                               {stu.room} • {stu.className}
                             </p>
                           </button>
@@ -602,7 +626,9 @@ export function HealthModule({
             <table className="w-full min-w-[700px] border-collapse text-left text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs shadow-[0_1px_0_0_#e2e8f0]">
                 <tr className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                  <th className="px-3.5 py-3">Santri</th>
+                  <th className="sticky left-0 z-20 min-w-[148px] max-w-[185px] bg-slate-50 px-3.5 py-3 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:static md:max-w-none md:shadow-none">
+                    Santri
+                  </th>
                   <th className="px-3.5 py-3">Fasilitas</th>
                   <th className="px-3.5 py-3">Keluhan & Penanganan</th>
                   <th className="px-3.5 py-3">Tanggal</th>
@@ -615,16 +641,16 @@ export function HealthModule({
                   if (!stu) return null;
                   return (
                     <tr key={med.id} className="hover:bg-slate-50/80">
-                      <td className="px-3.5 py-2.5 align-middle">
+                      <td className="sticky left-0 z-[5] min-w-[148px] max-w-[185px] bg-white px-3.5 py-2.5 align-middle shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:static md:max-w-none md:bg-transparent md:shadow-none">
                         <button
                           type="button"
                           onClick={() => onSelectStudent(stu.id)}
-                          className="text-left group"
+                          className="w-full text-left group"
                         >
-                          <p className="font-bold text-slate-900 group-hover:text-sky-700 group-hover:underline">
+                          <p className="truncate font-bold text-slate-900 group-hover:text-sky-700 group-hover:underline">
                             {stu.name}
                           </p>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="truncate text-[11px] text-slate-500">
                             {stu.room} • {stu.className}
                           </p>
                         </button>
@@ -758,17 +784,38 @@ export function HealthModule({
               id: "uks-sembuh",
               label: "Tandai Sembuh",
               tone: "success",
-              onClick: () => handleBulkUksStatus("SEMBUH"),
+              onClick: () => setPendingUksStatus("SEMBUH"),
             },
             {
               id: "uks-rujuk",
               label: "Rujuk Berobat",
               tone: "amber",
-              onClick: () => handleBulkUksStatus("DIRUJUK"),
+              onClick: () => setPendingUksStatus("DIRUJUK"),
             },
           ]}
         />
       )}
+
+      <BulkConfirmModal
+        open={Boolean(pendingUksStatus)}
+        title={
+          pendingUksStatus === "SEMBUH"
+            ? `Tandai ${selectedUksIds.size.toLocaleString("id-ID")} Santri Sembuh?`
+            : `Rujuk Berobat ${selectedUksIds.size.toLocaleString("id-ID")} Santri?`
+        }
+        description={
+          pendingUksStatus === "SEMBUH"
+            ? "Status kunjungan UKS terpilih akan diubah menjadi Sudah Keluar / Sembuh."
+            : "Status kunjungan UKS terpilih akan diubah menjadi Dirujuk Berobat."
+        }
+        confirmLabel={
+          pendingUksStatus === "SEMBUH" ? "Ya, Tandai Sembuh" : "Ya, Rujuk"
+        }
+        tone={pendingUksStatus === "SEMBUH" ? "success" : "amber"}
+        isLoading={bulkSaving}
+        onCancel={() => setPendingUksStatus(null)}
+        onConfirm={handleBulkUksStatus}
+      />
 
       {/* Modal Input UKS */}
       {uksSheetOpen && (
@@ -812,21 +859,29 @@ function NewUksSheet({
   const [status, setStatus] = useState<UksStatus>("SEDANG_SAKIT");
   const [illnessNote, setIllnessNote] = useState("");
   const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  useOverlayClose(true, onClose);
+  useOverlayClose(true, () => {
+    if (!saving) onClose();
+  });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentId || !illnessNote.trim()) return;
-    onSubmit({
-      studentId,
-      enteredAt: fromWibDateTimeInput(enteredLocal),
-      exitedAt: exitedLocal ? fromWibDateTimeInput(exitedLocal) : null,
-      illnessNote: illnessNote.trim(),
-      status,
-      notes: notes.trim(),
-    });
-    onClose();
+    if (!studentId || !illnessNote.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSubmit({
+        studentId,
+        enteredAt: fromWibDateTimeInput(enteredLocal),
+        exitedAt: exitedLocal ? fromWibDateTimeInput(exitedLocal) : null,
+        illnessNote: illnessNote.trim(),
+        status,
+        notes: notes.trim(),
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -953,10 +1008,11 @@ function NewUksSheet({
 
           <button
             type="submit"
-            disabled={!studentId}
-            className="flex h-12 w-full items-center justify-center rounded-xl bg-sky-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!studentId || saving}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Simpan Data UKS
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {saving ? "Menyimpan..." : "Simpan Data UKS"}
           </button>
         </form>
       </div>
@@ -984,22 +1040,30 @@ function NewTreatmentSheet({
   const [treatment, setTreatment] = useState("");
   const [companion, setCompanion] = useState("Petugas UKS / Keamanan");
   const [followUp, setFollowUp] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  useOverlayClose(true, onClose);
+  useOverlayClose(true, () => {
+    if (!saving) onClose();
+  });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentId || !complaint.trim() || !treatment.trim()) return;
-    onSubmit({
-      studentId,
-      treatedAt: fromWibDateTimeInput(treatedLocal),
-      facility: facility.trim() || "Klinik / Puskesmas",
-      complaint: complaint.trim(),
-      treatment: treatment.trim(),
-      companion: companion.trim() || "Petugas UKS",
-      followUp: followUp.trim(),
-    });
-    onClose();
+    if (!studentId || !complaint.trim() || !treatment.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSubmit({
+        studentId,
+        treatedAt: fromWibDateTimeInput(treatedLocal),
+        facility: facility.trim() || "Klinik / Puskesmas",
+        complaint: complaint.trim(),
+        treatment: treatment.trim(),
+        companion: companion.trim() || "Petugas UKS",
+        followUp: followUp.trim(),
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1127,10 +1191,11 @@ function NewTreatmentSheet({
 
           <button
             type="submit"
-            disabled={!studentId}
-            className="flex h-12 w-full items-center justify-center rounded-xl bg-sky-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!studentId || saving}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Simpan Riwayat Berobat
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {saving ? "Menyimpan..." : "Simpan Riwayat Berobat"}
           </button>
         </form>
       </div>

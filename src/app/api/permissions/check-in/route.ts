@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { REFERENCE_NOW_ISO } from "@/lib/constants";
 import { computeLateMinutes, formatDurationMinutes } from "@/lib/format";
 import type { PunishmentStatus } from "@/lib/types";
 
@@ -25,7 +24,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const actualReturnIso = body.actualReturnAt ?? REFERENCE_NOW_ISO;
+    const actualReturnIso = body.actualReturnAt ?? new Date().toISOString();
     const actualReturnDate = new Date(actualReturnIso);
     // Unique millisecond marker inside actualReturnAt guarantees exact row
     // ownership if two officers confirm overlapping lists at the same moment.

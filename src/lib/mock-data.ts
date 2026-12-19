@@ -15,6 +15,7 @@ export const INITIAL_USERS: AppUser[] = [
     phone: "6281211110001",
     password: "123",
     roles: ["KEAMANAN"],
+    assignedRooms: [],
     isActive: true,
   },
   {
@@ -24,6 +25,7 @@ export const INITIAL_USERS: AppUser[] = [
     phone: "6281211110002",
     password: "123",
     roles: ["KESEHATAN"],
+    assignedRooms: [],
     isActive: true,
   },
   {
@@ -33,6 +35,17 @@ export const INITIAL_USERS: AppUser[] = [
     phone: "6281211110003",
     password: "123",
     roles: ["PEMBINA"],
+    assignedRooms: [{ dormitory: "Asrama Al-Farabi", room: "Kamar 03" }],
+    isActive: true,
+  },
+  {
+    id: "usr-6",
+    name: "Ust. Ridwan (Pembina)",
+    username: "pembina2",
+    phone: "6281211110006",
+    password: "123",
+    roles: ["PEMBINA"],
+    assignedRooms: [{ dormitory: "Asrama Ibnu Sina", room: "Kamar 07" }],
     isActive: true,
   },
   {
@@ -42,6 +55,7 @@ export const INITIAL_USERS: AppUser[] = [
     phone: "6281211110004",
     password: "123",
     roles: ["KEAMANAN", "KESEHATAN"],
+    assignedRooms: [],
     isActive: true,
   },
   {
@@ -51,6 +65,7 @@ export const INITIAL_USERS: AppUser[] = [
     phone: "6281211110005",
     password: "123",
     roles: ["KEAMANAN", "KESEHATAN", "PEMBINA", "ADMIN"],
+    assignedRooms: [],
     isActive: true,
   },
 ];

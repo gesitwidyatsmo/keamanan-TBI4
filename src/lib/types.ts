@@ -1,5 +1,10 @@
 export type AppRole = "KEAMANAN" | "KESEHATAN" | "PEMBINA" | "ADMIN";
 
+export interface AdvisorRoom {
+  dormitory: string;
+  room: string;
+}
+
 export interface AppUser {
   id: string;
   name: string;
@@ -7,6 +12,7 @@ export interface AppUser {
   phone: string;
   password: string;
   roles: AppRole[];
+  assignedRooms: AdvisorRoom[];
   isActive: boolean;
 }
 

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import type { AppRole } from "@/lib/types";
+import { serializeDbUser } from "@/lib/db-sync";
+import { normalizeAdvisorRooms } from "@/lib/advisor-scope";
+import type { AdvisorRoom, AppRole } from "@/lib/types";
 
 export async function POST(request: Request) {
   try {
@@ -11,12 +13,16 @@ export async function POST(request: Request) {
       phone?: string;
       password?: string;
       roles?: AppRole[];
+      assignedRooms?: AdvisorRoom[];
     };
 
     const name = body.name?.trim() ?? "";
     const username = body.username?.trim().toLowerCase() ?? "";
     const phone = body.phone?.trim() ?? "";
     const roles = Array.from(new Set(body.roles ?? []));
+    const assignedRooms = roles.includes("PEMBINA")
+      ? normalizeAdvisorRooms(body.assignedRooms)
+      : [];
 
     if (!name || !username || roles.length === 0) {
       return NextResponse.json(
@@ -52,9 +58,22 @@ export async function POST(request: Request) {
           data: roles.map((role) => ({ userId: body.id!, role })),
         });
 
+        await tx.advisorRoomAssignment.deleteMany({
+          where: { userId: body.id },
+        });
+        if (assignedRooms.length > 0) {
+          await tx.advisorRoomAssignment.createMany({
+            data: assignedRooms.map((room) => ({
+              userId: body.id!,
+              dormitory: room.dormitory,
+              room: room.room,
+            })),
+          });
+        }
+
         return tx.user.findUnique({
           where: { id: body.id },
-          include: { roles: true },
+          include: { roles: true, advisorRooms: true },
         });
       }
 
@@ -68,25 +87,25 @@ export async function POST(request: Request) {
           roles: {
             create: roles.map((role) => ({ role })),
           },
+          ...(assignedRooms.length > 0
+            ? {
+                advisorRooms: {
+                  create: assignedRooms.map((room) => ({
+                    dormitory: room.dormitory,
+                    room: room.room,
+                  })),
+                },
+              }
+            : {}),
         },
-        include: { roles: true },
+        include: { roles: true, advisorRooms: true },
       });
       return created;
     });
 
     return NextResponse.json({
       ok: true,
-      user: savedUser
-        ? {
-            id: savedUser.id,
-            name: savedUser.name,
-            username: savedUser.username,
-            phone: savedUser.phone ?? "",
-            password: "",
-            roles: savedUser.roles.map((r) => r.role),
-            isActive: savedUser.isActive,
-          }
-        : null,
+      user: savedUser ? serializeDbUser(savedUser) : null,
       syncedAt: new Date().toISOString(),
     });
   } catch (err) {

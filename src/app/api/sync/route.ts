@@ -1,11 +1,13 @@
 import { NextResponse, connection } from "next/server";
 import { ensureDatabaseSeeded, fetchSnapshotFromDb } from "@/lib/db-sync";
+import { getSessionUserId } from "@/lib/auth-session";
 
 export async function GET() {
   await connection();
   try {
     await ensureDatabaseSeeded();
-    const snapshot = await fetchSnapshotFromDb();
+    const sessionUserId = await getSessionUserId();
+    const snapshot = await fetchSnapshotFromDb(sessionUserId);
     return NextResponse.json({
       source: "database",
       syncedAt: new Date().toISOString(),

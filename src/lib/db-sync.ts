@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import {
+  isAdvisorOnlyUser,
+  normalizeAdvisorRooms,
+} from "@/lib/advisor-scope";
+import {
   INITIAL_MEDICAL_TREATMENTS,
   INITIAL_PERMISSIONS,
   INITIAL_STUDENTS,
@@ -8,6 +12,8 @@ import {
   INITIAL_VIOLATIONS,
 } from "@/lib/mock-data";
 import type {
+  AdvisorRoom,
+  AppRole,
   AppUser,
   MedicalTreatmentRecord,
   PermissionRecord,
@@ -34,9 +40,10 @@ export async function ensureDatabaseSeeded(): Promise<void> {
   if (seedInFlight) return seedInFlight;
 
   seedInFlight = (async () => {
-    const [userCount, studentCount] = await Promise.all([
+    const [userCount, studentCount, advisorRoomCount] = await Promise.all([
       prisma.user.count(),
       prisma.student.count(),
+      prisma.advisorRoomAssignment.count(),
     ]);
 
     if (userCount === 0) {
@@ -62,6 +69,67 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         data: roleRows,
         skipDuplicates: true,
       });
+
+      const roomRows = INITIAL_USERS.flatMap((u) =>
+        u.assignedRooms.map((room) => ({
+          userId: u.id,
+          dormitory: room.dormitory,
+          room: room.room,
+        }))
+      );
+      if (roomRows.length > 0) {
+        await prisma.advisorRoomAssignment.createMany({
+          data: roomRows,
+          skipDuplicates: true,
+        });
+      }
+    } else if (advisorRoomCount === 0) {
+      // One-time backfill for existing databases upgrading to Pembina Kamar rooms
+      const seedAdvisors = INITIAL_USERS.filter(
+        (u) => u.assignedRooms.length > 0
+      );
+      for (const seedUser of seedAdvisors) {
+        const exists = await prisma.user.findUnique({
+          where: { id: seedUser.id },
+          select: { id: true },
+        });
+        if (!exists && seedUser.id === "usr-6") {
+          const usernameTaken = await prisma.user.findUnique({
+            where: { username: seedUser.username },
+            select: { id: true },
+          });
+          if (!usernameTaken) {
+            await prisma.user.create({
+              data: {
+                id: seedUser.id,
+                name: seedUser.name,
+                username: seedUser.username,
+                phone: seedUser.phone,
+                passwordHash: seedUser.password,
+                isActive: seedUser.isActive,
+                roles: {
+                  create: seedUser.roles.map((role) => ({ role })),
+                },
+                advisorRooms: {
+                  create: seedUser.assignedRooms.map((room) => ({
+                    dormitory: room.dormitory,
+                    room: room.room,
+                  })),
+                },
+              },
+            });
+          }
+        } else if (exists) {
+          await prisma.advisorRoomAssignment.createMany({
+            data: seedUser.assignedRooms.map((room) => ({
+              userId: seedUser.id,
+              dormitory: room.dormitory,
+              room: room.room,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
     }
 
     if (studentCount === 0) {
@@ -179,68 +247,135 @@ function normalizeViolationStatus(
   return status === "TIDAK_ADA" ? "BELUM_DIJALANKAN" : status;
 }
 
-export interface SyncSnapshot {
-  users: AppUser[];
-  students: Student[];
-  permissions: PermissionRecord[];
-  violations: ViolationRecord[];
-  uksVisits: UksVisitRecord[];
-  medicalTreatments: MedicalTreatmentRecord[];
+export function serializeDbUser(u: {
+  id: string;
+  name: string;
+  username: string;
+  phone: string | null;
+  isActive: boolean;
+  roles: { role: AppRole }[];
+  advisorRooms: { dormitory: string; room: string }[];
+}): AppUser {
+  return {
+    id: u.id,
+    name: u.name,
+    username: u.username,
+    phone: u.phone ?? "",
+    password: "",
+    roles: u.roles.map((r) => r.role),
+    assignedRooms: normalizeAdvisorRooms(u.advisorRooms),
+    isActive: u.isActive,
+  };
 }
 
-export async function fetchSnapshotFromDb(): Promise<SyncSnapshot> {
-  const [
-    dbUsers,
-    dbStudents,
-    dbPermissions,
-    dbViolations,
-    dbUksVisits,
-    dbTreatments,
-  ] = await Promise.all([
-    prisma.user.findMany({
-      include: { roles: true },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.student.findMany({
+export interface SyncSnapshot {
+  users: AppUser[];
+  students?: Student[];
+  permissions?: PermissionRecord[];
+  violations?: ViolationRecord[];
+  uksVisits?: UksVisitRecord[];
+  medicalTreatments?: MedicalTreatmentRecord[];
+}
+
+export async function fetchSnapshotFromDb(
+  viewerUserId?: string | null
+): Promise<SyncSnapshot> {
+  const dbUsers = await prisma.user.findMany({
+    include: { roles: true, advisorRooms: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const users = dbUsers.map(serializeDbUser);
+
+  if (!viewerUserId) {
+    return { users };
+  }
+
+  const viewer = users.find((u) => u.id === viewerUserId && u.isActive);
+  if (!viewer) {
+    return { users };
+  }
+
+  let dbStudents: Awaited<ReturnType<typeof prisma.student.findMany>> = [];
+  let scopedStudentIds: string[] | null = null;
+
+  if (isAdvisorOnlyUser(viewer)) {
+    const rooms: AdvisorRoom[] = viewer.assignedRooms;
+    if (rooms.length === 0) {
+      return {
+        users,
+        students: [],
+        permissions: [],
+        violations: [],
+        uksVisits: [],
+        medicalTreatments: [],
+      };
+    }
+
+    dbStudents = await prisma.student.findMany({
+      where: {
+        OR: rooms.map((r) => ({
+          dormitory: r.dormitory,
+          room: r.room,
+        })),
+      },
       orderBy: { nis: "asc" },
-    }),
-    prisma.permission.findMany({
-      include: {
-        approvedBy: { select: { name: true } },
-        checkedInBy: { select: { name: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.violation.findMany({
-      include: {
-        recordedBy: { select: { name: true } },
-      },
-      orderBy: { occurredAt: "desc" },
-    }),
-    prisma.uksVisit.findMany({
-      include: {
-        recordedBy: { select: { name: true } },
-      },
-      orderBy: { enteredAt: "desc" },
-    }),
-    prisma.medicalTreatment.findMany({
-      include: {
-        recordedBy: { select: { name: true } },
-      },
-      orderBy: { treatedAt: "desc" },
-    }),
-  ]);
+    });
+    scopedStudentIds = dbStudents.map((s) => s.id);
+    if (scopedStudentIds.length === 0) {
+      return {
+        users,
+        students: [],
+        permissions: [],
+        violations: [],
+        uksVisits: [],
+        medicalTreatments: [],
+      };
+    }
+  } else {
+    dbStudents = await prisma.student.findMany({
+      orderBy: { nis: "asc" },
+    });
+  }
+
+  const studentFilter = scopedStudentIds
+    ? { studentId: { in: scopedStudentIds } }
+    : undefined;
+
+  const [dbPermissions, dbViolations, dbUksVisits, dbTreatments] =
+    await Promise.all([
+      prisma.permission.findMany({
+        where: studentFilter,
+        include: {
+          approvedBy: { select: { name: true } },
+          checkedInBy: { select: { name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.violation.findMany({
+        where: studentFilter,
+        include: {
+          recordedBy: { select: { name: true } },
+        },
+        orderBy: { occurredAt: "desc" },
+      }),
+      prisma.uksVisit.findMany({
+        where: studentFilter,
+        include: {
+          recordedBy: { select: { name: true } },
+        },
+        orderBy: { enteredAt: "desc" },
+      }),
+      prisma.medicalTreatment.findMany({
+        where: studentFilter,
+        include: {
+          recordedBy: { select: { name: true } },
+        },
+        orderBy: { treatedAt: "desc" },
+      }),
+    ]);
 
   return {
-    users: dbUsers.map((u) => ({
-      id: u.id,
-      name: u.name,
-      username: u.username,
-      phone: u.phone ?? "",
-      password: "",
-      roles: u.roles.map((r) => r.role),
-      isActive: u.isActive,
-    })),
+    users,
     students: dbStudents.map((s) => ({
       id: s.id,
       nis: s.nis,

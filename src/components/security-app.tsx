@@ -31,6 +31,7 @@ import {
   INITIAL_VIOLATIONS,
 } from "@/lib/mock-data";
 import type {
+  AdvisorRoom,
   AppRole,
   AppUser,
   MedicalTreatmentRecord,
@@ -43,6 +44,12 @@ import type {
   ViolationRecord,
   ViolationSeverity,
 } from "@/lib/types";
+import {
+  filterStudentsByRooms,
+  formatAdvisorRoomLabel,
+  isAdvisorOnlyUser,
+  normalizeAdvisorRooms,
+} from "@/lib/advisor-scope";
 import { REFERENCE_NOW_ISO } from "@/lib/constants";
 import {
   computeLateMinutes,
@@ -60,7 +67,12 @@ import {
 } from "@/components/status-badge";
 import { PermissionCard, PermissionTable } from "@/components/permission-card";
 import { ViewModeToggle, type ViewMode } from "@/components/view-mode-toggle";
-import { BulkActionBar, SelectAllCheckbox } from "@/components/bulk-action-bar";
+import {
+  BulkActionBar,
+  BulkConfirmModal,
+  ScrollToTopButton,
+  SelectAllCheckbox,
+} from "@/components/bulk-action-bar";
 import { StudentDetailSheet } from "@/components/student-detail-sheet";
 import {
   BulkPermissionSheet,
@@ -98,6 +110,10 @@ function matchesSearchTerms(
 export function SecurityApp() {
   const [users, setUsers] = useState<AppUser[]>(INITIAL_USERS);
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [nowIso, setNowIso] = useState(REFERENCE_NOW_ISO);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>("beranda");
   const [viewMode, setViewMode] = useState<ViewMode>("card");
@@ -134,6 +150,12 @@ export function SecurityApp() {
   );
   const [bulkPunishOpen, setBulkPunishOpen] = useState(false);
   const [bulkPermOpen, setBulkPermOpen] = useState(false);
+  const [bulkConfirmState, setBulkConfirmState] = useState<
+    | { kind: "PERMIT_ARRIVAL" }
+    | { kind: "VIOLATION_STATUS"; status: ViolationRecord["sanctionStatus"] }
+    | null
+  >(null);
+  const [bulkConfirmLoading, setBulkConfirmLoading] = useState(false);
 
   // Database & multi-officer sync states
   const [syncMode, setSyncMode] = useState<"loading" | "database" | "fallback">(
@@ -208,20 +230,25 @@ export function SecurityApp() {
       uksVisits?: UksVisitRecord[];
       medicalTreatments?: MedicalTreatmentRecord[];
     }) => {
-      if (data.source === "database" && data.students && data.permissions) {
+      if (data.source === "database") {
         setSyncMode("database");
+        const syncedAt = Date.now();
+        setLastSyncedAt(syncedAt);
+        setNowMs(syncedAt);
         if (data.users) {
           setUsers(data.users);
           setCurrentUser((prev) =>
             prev ? data.users!.find((u) => u.id === prev.id) ?? prev : null
           );
         }
-        setStudents(data.students);
-        setPermissions(data.permissions);
-        if (data.violations) setViolations(data.violations);
-        if (data.uksVisits) setUksVisits(data.uksVisits);
-        if (data.medicalTreatments) {
-          setMedicalTreatments(data.medicalTreatments);
+        if (data.students && data.permissions) {
+          setStudents(data.students);
+          setPermissions(data.permissions);
+          if (data.violations) setViolations(data.violations);
+          if (data.uksVisits) setUksVisits(data.uksVisits);
+          if (data.medicalTreatments) {
+            setMedicalTreatments(data.medicalTreatments);
+          }
         }
         return true;
       }
@@ -256,14 +283,48 @@ export function SecurityApp() {
   );
 
   useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setNowIso(now.toISOString());
+      setNowMs(now.getTime());
+    };
+    const initTimer = setTimeout(updateClock, 0);
+    const intervalId = setInterval(updateClock, 15000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
-    fetch("/api/sync", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data: Parameters<typeof applySnapshot>[0]) => {
-        if (!cancelled) applySnapshot(data);
+    Promise.allSettled([
+      fetch("/api/sync", { cache: "no-store" }).then((res) => res.json()),
+      fetch("/api/auth/session", { cache: "no-store" }).then((res) =>
+        res.json()
+      ),
+    ])
+      .then(([syncResult, sessionResult]) => {
+        if (cancelled) return;
+        if (syncResult.status === "fulfilled") {
+          applySnapshot(
+            syncResult.value as Parameters<typeof applySnapshot>[0]
+          );
+        } else {
+          setSyncMode("fallback");
+        }
+        if (
+          sessionResult.status === "fulfilled" &&
+          sessionResult.value &&
+          (sessionResult.value as { user?: AppUser | null }).user
+        ) {
+          setCurrentUser(
+            (sessionResult.value as { user: AppUser }).user
+          );
+        }
       })
-      .catch(() => {
-        if (!cancelled) setSyncMode("fallback");
+      .finally(() => {
+        if (!cancelled) setSessionChecked(true);
       });
     return () => {
       cancelled = true;
@@ -294,33 +355,98 @@ export function SecurityApp() {
     };
   }, [currentUser, syncMode, syncFromServer]);
 
+  const isAdvisorScoped = useMemo(
+    () => isAdvisorOnlyUser(currentUser),
+    [currentUser]
+  );
+
+  const allRoomOptions = useMemo(() => {
+    const map = new Map<
+      string,
+      { dormitory: string; room: string; count: number }
+    >();
+    for (const s of students) {
+      const key = `${s.dormitory}::${s.room}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { dormitory: s.dormitory, room: s.room, count: 1 });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const dormCmp = a.dormitory.localeCompare(b.dormitory);
+      if (dormCmp !== 0) return dormCmp;
+      return a.room.localeCompare(b.room);
+    });
+  }, [students]);
+
+  const scopedStudents = useMemo(() => {
+    if (!isAdvisorScoped || !currentUser) return students;
+    return filterStudentsByRooms(students, currentUser.assignedRooms ?? []);
+  }, [isAdvisorScoped, currentUser, students]);
+
+  const scopedStudentIdSet = useMemo(() => {
+    if (!isAdvisorScoped) return null;
+    return new Set(scopedStudents.map((s) => s.id));
+  }, [isAdvisorScoped, scopedStudents]);
+
+  const scopedPermissions = useMemo(() => {
+    if (!scopedStudentIdSet) return permissions;
+    return permissions.filter((p) => scopedStudentIdSet.has(p.studentId));
+  }, [permissions, scopedStudentIdSet]);
+
+  const scopedViolations = useMemo(() => {
+    if (!scopedStudentIdSet) return violations;
+    return violations.filter((v) => scopedStudentIdSet.has(v.studentId));
+  }, [violations, scopedStudentIdSet]);
+
+  const scopedUksVisits = useMemo(() => {
+    if (!scopedStudentIdSet) return uksVisits;
+    return uksVisits.filter((u) => scopedStudentIdSet.has(u.studentId));
+  }, [uksVisits, scopedStudentIdSet]);
+
+  const scopedMedicalTreatments = useMemo(() => {
+    if (!scopedStudentIdSet) return medicalTreatments;
+    return medicalTreatments.filter((m) => scopedStudentIdSet.has(m.studentId));
+  }, [medicalTreatments, scopedStudentIdSet]);
+
   const studentMap = useMemo(() => {
     const map = new Map<string, Student>();
-    students.forEach((s) => map.set(s.id, s));
+    scopedStudents.forEach((s) => map.set(s.id, s));
     return map;
-  }, [students]);
+  }, [scopedStudents]);
 
   const classCounts = useMemo(() => {
     const map = new Map<string, number>();
-    students.forEach((s) => {
+    scopedStudents.forEach((s) => {
       map.set(s.className, (map.get(s.className) ?? 0) + 1);
     });
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [students]);
+  }, [scopedStudents]);
+
+  const syncAgeLabel = useMemo(() => {
+    if (syncMode !== "database" || lastSyncedAt === null || nowMs === null) {
+      return null;
+    }
+    const diffSec = Math.max(0, Math.floor((nowMs - lastSyncedAt) / 1000));
+    if (diffSec < 15) return "Baru saja";
+    if (diffSec < 60) return `${diffSec} dtk lalu`;
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin} mnt lalu`;
+    return `${Math.floor(diffMin / 60)} jam lalu`;
+  }, [syncMode, lastSyncedAt, nowMs]);
 
   // Compute live overdue permissions
   const enrichedPermissions = useMemo(() => {
-    return permissions.map((p) => {
+    return scopedPermissions.map((p) => {
       if (p.status === "SEDANG_DI_LUAR") {
-        const liveLate = computeLateMinutes(
-          p.expectedReturnAt,
-          REFERENCE_NOW_ISO
-        );
+        const liveLate = computeLateMinutes(p.expectedReturnAt, nowIso);
         return { ...p, lateMinutes: liveLate };
       }
       return p;
     });
-  }, [permissions]);
+  }, [scopedPermissions, nowIso]);
 
   const activeOutList = useMemo(
     () =>
@@ -342,36 +468,36 @@ export function SecurityApp() {
   );
 
   const activeViolationsCount = useMemo(
-    () => violations.filter((v) => v.sanctionStatus !== "SELESAI").length,
-    [violations]
+    () => scopedViolations.filter((v) => v.sanctionStatus !== "SELESAI").length,
+    [scopedViolations]
   );
 
   const heavyViolationsCount = useMemo(
-    () => violations.filter((v) => v.severity === "BERAT").length,
-    [violations]
+    () => scopedViolations.filter((v) => v.severity === "BERAT").length,
+    [scopedViolations]
   );
 
   const studentStats = useMemo(() => {
     let inPondok = 0;
     let outOrLate = 0;
     let highPoints = 0;
-    for (const s of students) {
+    for (const s of scopedStudents) {
       if (s.currentStatus === "DI_PONDOK") inPondok += 1;
       else outOrLate += 1;
       if (s.totalPoints >= 30) highPoints += 1;
     }
     return { inPondok, outOrLate, highPoints };
-  }, [students]);
+  }, [scopedStudents]);
 
   const sickTodayCount = useMemo(
-    () => uksVisits.filter((u) => u.status === "SEDANG_SAKIT").length,
-    [uksVisits]
+    () => scopedUksVisits.filter((u) => u.status === "SEDANG_SAKIT").length,
+    [scopedUksVisits]
   );
 
   const dorms = useMemo(() => {
-    const list = Array.from(new Set(students.map((s) => s.dormitory)));
+    const list = Array.from(new Set(scopedStudents.map((s) => s.dormitory)));
     return ["SEMUA", ...list];
-  }, [students]);
+  }, [scopedStudents]);
 
   const classes = useMemo(
     () => ["SEMUA", ...classCounts.map(([name]) => name)],
@@ -447,9 +573,10 @@ export function SecurityApp() {
   ]);
 
   const filteredViolations = useMemo(() => {
-    return violations
+    return scopedViolations
       .filter((v) => {
         const stu = studentMap.get(v.studentId);
+        if (!stu) return false;
         const matchTab =
           vioFilter === "SEMUA"
             ? true
@@ -457,19 +584,19 @@ export function SecurityApp() {
               ? v.sanctionStatus !== "SELESAI"
               : v.severity === "BERAT";
         const matchDorm =
-          vioDormFilter === "SEMUA" || stu?.dormitory === vioDormFilter;
+          vioDormFilter === "SEMUA" || stu.dormitory === vioDormFilter;
         const matchClass =
-          vioClassFilter === "SEMUA" || stu?.className === vioClassFilter;
+          vioClassFilter === "SEMUA" || stu.className === vioClassFilter;
         const matchSeverity =
           vioSeverityFilter === "SEMUA" || v.severity === vioSeverityFilter;
         const matchStatus =
           vioStatusFilter === "SEMUA" || v.sanctionStatus === vioStatusFilter;
         const matchSearch = matchesSearchTerms(vioSearch, [
-          stu?.name,
-          stu?.nis,
-          stu?.className,
-          stu?.dormitory,
-          stu?.room,
+          stu.name,
+          stu.nis,
+          stu.className,
+          stu.dormitory,
+          stu.room,
           v.title,
           v.location,
           v.sanction,
@@ -506,7 +633,7 @@ export function SecurityApp() {
         );
       });
   }, [
-    violations,
+    scopedViolations,
     vioFilter,
     vioSearch,
     vioDormFilter,
@@ -518,7 +645,7 @@ export function SecurityApp() {
   ]);
 
   const filteredStudents = useMemo(() => {
-    return students
+    return scopedStudents
       .filter((s) => {
         const matchSearch = matchesSearchTerms(studentSearch, [
           s.name,
@@ -550,7 +677,7 @@ export function SecurityApp() {
         return a.name.localeCompare(b.name);
       });
   }, [
-    students,
+    scopedStudents,
     studentSearch,
     dormFilter,
     classFilter,
@@ -560,11 +687,11 @@ export function SecurityApp() {
 
   const violationCountMap = useMemo(() => {
     const map = new Map<string, number>();
-    violations.forEach((v) => {
+    scopedViolations.forEach((v) => {
       map.set(v.studentId, (map.get(v.studentId) ?? 0) + 1);
     });
     return map;
-  }, [violations]);
+  }, [scopedViolations]);
 
   const {
     visibleItems: permCardItems,
@@ -633,14 +760,53 @@ export function SecurityApp() {
     useContainerRoot: true,
   });
 
+  if (!sessionChecked) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 text-slate-600">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-sm">
+          <Shield className="h-6 w-6" />
+        </div>
+        <div className="flex items-center gap-2 text-xs font-semibold">
+          <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+          <span>Memeriksa sesi petugas...</span>
+        </div>
+      </div>
+    );
+  }
+
+  const resetUserFilters = () => {
+    setSelectedStudentId(null);
+    setCheckInPermissionId(null);
+    setSelectedPermIds(new Set());
+    setSelectedVioIds(new Set());
+    setSelectedStudentIds(new Set());
+    setPermSearch("");
+    setPermDormFilter("SEMUA");
+    setPermClassFilter("SEMUA");
+    setPermCategoryFilter("SEMUA");
+    setVioSearch("");
+    setVioDormFilter("SEMUA");
+    setVioClassFilter("SEMUA");
+    setVioSeverityFilter("SEMUA");
+    setVioStatusFilter("SEMUA");
+    setStudentSearch("");
+    setDormFilter("SEMUA");
+    setClassFilter("SEMUA");
+    setStudentStatusFilter("SEMUA");
+  };
+
   if (!currentUser) {
     return (
       <LoginScreen
         users={users}
         syncMode={syncMode}
         onLogin={(user) => {
+          resetUserFilters();
           setCurrentUser(user);
           setActiveTab("beranda");
+          if (syncMode === "database") {
+            void syncFromServer(false);
+          }
         }}
       />
     );
@@ -684,8 +850,18 @@ export function SecurityApp() {
     }
   };
 
+  const handleLogout = async () => {
+    resetUserFilters();
+    setCurrentUser(null);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Abaikan error logout jika offline
+    }
+  };
+
   // Handlers
-  const handleCreatePermission = (data: {
+  const handleCreatePermission = async (data: {
     studentId: string;
     category: PermissionCategory;
     destination: string;
@@ -694,7 +870,7 @@ export function SecurityApp() {
     expectedReturnAt: string;
   }) => {
     if (syncMode === "database") {
-      void mutateAndSync("/api/permissions", "POST", {
+      const res = await mutateAndSync("/api/permissions", "POST", {
         actorUserId: currentUser.id,
         studentIds: [data.studentId],
         category: data.category,
@@ -702,9 +878,10 @@ export function SecurityApp() {
         reason: data.reason,
         exitAt: data.exitAt,
         expectedReturnAt: data.expectedReturnAt,
-      }).then((res) => {
-        if (res) showNotice("success", "Izin santri berhasil disimpan & disinkronkan.");
       });
+      if (res) {
+        showNotice("success", "Izin santri berhasil disimpan & disinkronkan.");
+      }
       return;
     }
 
@@ -732,7 +909,7 @@ export function SecurityApp() {
     );
   };
 
-  const handleConfirmCheckIn = (data: {
+  const handleConfirmCheckIn = async (data: {
     permissionId: string;
     actualReturnAt: string;
     lateMinutes: number;
@@ -741,7 +918,7 @@ export function SecurityApp() {
     notes: string;
   }) => {
     if (syncMode === "database") {
-      void mutateAndSync<{
+      const res = await mutateAndSync<{
         processedCount?: number;
         skippedCount?: number;
         skippedBy?: string[];
@@ -753,19 +930,18 @@ export function SecurityApp() {
         punishmentDecision: data.punishmentDecision,
         punishmentStatus: data.punishmentStatus,
         notes: data.notes,
-      }).then((res) => {
-        if (!res) return;
-        if ((res.skippedCount ?? 0) > 0 && (res.processedCount ?? 0) === 0) {
-          showNotice(
-            "info",
-            `Sudah dikonfirmasi lebih dulu oleh ${
-              res.skippedBy?.join(", ") || "petugas lain"
-            }.`
-          );
-        } else {
-          showNotice("success", "Kedatangan santri tersimpan & tersinkron.");
-        }
       });
+      if (!res) return;
+      if ((res.skippedCount ?? 0) > 0 && (res.processedCount ?? 0) === 0) {
+        showNotice(
+          "info",
+          `Sudah dikonfirmasi lebih dulu oleh ${
+            res.skippedBy?.join(", ") || "petugas lain"
+          }.`
+        );
+      } else {
+        showNotice("success", "Kedatangan santri tersimpan & tersinkron.");
+      }
       return;
     }
 
@@ -828,7 +1004,7 @@ export function SecurityApp() {
     }
   };
 
-  const handleCreateViolation = (data: {
+  const handleCreateViolation = async (data: {
     studentId: string;
     title: string;
     severity: ViolationSeverity;
@@ -841,12 +1017,11 @@ export function SecurityApp() {
     photoPublicId: string | null;
   }) => {
     if (syncMode === "database") {
-      void mutateAndSync("/api/violations", "POST", {
+      const res = await mutateAndSync("/api/violations", "POST", {
         actorUserId: currentUser.id,
         ...data,
-      }).then((res) => {
-        if (res) showNotice("success", "Pelanggaran tersimpan & tersinkron.");
       });
+      if (res) showNotice("success", "Pelanggaran tersimpan & tersinkron.");
       return;
     }
 
@@ -899,7 +1074,7 @@ export function SecurityApp() {
     );
   };
 
-  const handleCreateUksVisit = (data: {
+  const handleCreateUksVisit = async (data: {
     studentId: string;
     enteredAt: string;
     exitedAt: string | null;
@@ -908,12 +1083,11 @@ export function SecurityApp() {
     notes: string;
   }) => {
     if (syncMode === "database") {
-      void mutateAndSync("/api/uks", "POST", {
+      const res = await mutateAndSync("/api/uks", "POST", {
         actorUserId: currentUser.id,
         ...data,
-      }).then((res) => {
-        if (res) showNotice("success", "Data UKS tersimpan & tersinkron.");
       });
+      if (res) showNotice("success", "Data UKS tersimpan & tersinkron.");
       return;
     }
 
@@ -931,11 +1105,12 @@ export function SecurityApp() {
   };
 
   const handleUpdateUksStatus = (visitId: string, status: UksStatus) => {
+    const actionNowIso = new Date().toISOString();
     if (syncMode === "database") {
       void mutateAndSync("/api/uks", "PATCH", {
         ids: [visitId],
         status,
-        exitedAt: status === "SEDANG_SAKIT" ? null : REFERENCE_NOW_ISO,
+        exitedAt: status === "SEDANG_SAKIT" ? null : actionNowIso,
       });
       return;
     }
@@ -946,27 +1121,30 @@ export function SecurityApp() {
           ? {
               ...u,
               status,
-              exitedAt: status === "SEDANG_SAKIT" ? null : REFERENCE_NOW_ISO,
+              exitedAt: status === "SEDANG_SAKIT" ? null : actionNowIso,
             }
           : u
       )
     );
   };
 
-  const handleBulkUpdateUksStatus = (visitIds: string[], status: UksStatus) => {
+  const handleBulkUpdateUksStatus = async (
+    visitIds: string[],
+    status: UksStatus
+  ) => {
+    const actionNowIso = new Date().toISOString();
     if (syncMode === "database") {
-      void mutateAndSync("/api/uks", "PATCH", {
+      const res = await mutateAndSync("/api/uks", "PATCH", {
         ids: visitIds,
         status,
-        exitedAt: status === "SEDANG_SAKIT" ? null : REFERENCE_NOW_ISO,
-      }).then((res) => {
-        if (res) {
-          showNotice(
-            "success",
-            `${visitIds.length} kunjungan UKS diperbarui & tersinkron.`
-          );
-        }
+        exitedAt: status === "SEDANG_SAKIT" ? null : actionNowIso,
       });
+      if (res) {
+        showNotice(
+          "success",
+          `${visitIds.length} kunjungan UKS diperbarui & tersinkron.`
+        );
+      }
       return;
     }
 
@@ -977,14 +1155,14 @@ export function SecurityApp() {
           ? {
               ...u,
               status,
-              exitedAt: status === "SEDANG_SAKIT" ? null : REFERENCE_NOW_ISO,
+              exitedAt: status === "SEDANG_SAKIT" ? null : actionNowIso,
             }
           : u
       )
     );
   };
 
-  const handleCreateMedicalTreatment = (data: {
+  const handleCreateMedicalTreatment = async (data: {
     studentId: string;
     treatedAt: string;
     facility: string;
@@ -994,12 +1172,11 @@ export function SecurityApp() {
     followUp: string;
   }) => {
     if (syncMode === "database") {
-      void mutateAndSync("/api/treatments", "POST", {
+      const res = await mutateAndSync("/api/treatments", "POST", {
         actorUserId: currentUser.id,
         ...data,
-      }).then((res) => {
-        if (res) showNotice("success", "Riwayat berobat tersimpan & tersinkron.");
       });
+      if (res) showNotice("success", "Riwayat berobat tersimpan & tersinkron.");
       return;
     }
 
@@ -1017,18 +1194,25 @@ export function SecurityApp() {
     setMedicalTreatments((prev) => [newMed, ...prev]);
   };
 
-  const handleSaveUser = (payload: {
+  const handleSaveUser = async (payload: {
     id?: string;
     name: string;
     username: string;
     phone: string;
     password: string;
     roles: AppRole[];
+    assignedRooms: AdvisorRoom[];
   }) => {
+    const cleanRooms = payload.roles.includes("PEMBINA")
+      ? normalizeAdvisorRooms(payload.assignedRooms)
+      : [];
+
     if (syncMode === "database") {
-      void mutateAndSync("/api/users", "POST", payload).then((res) => {
-        if (res) showNotice("success", "Data petugas tersimpan & tersinkron.");
+      const res = await mutateAndSync("/api/users", "POST", {
+        ...payload,
+        assignedRooms: cleanRooms,
       });
+      if (res) showNotice("success", "Data petugas tersimpan & tersinkron.");
       return;
     }
 
@@ -1043,6 +1227,7 @@ export function SecurityApp() {
                 phone: payload.phone,
                 password: payload.password,
                 roles: payload.roles,
+                assignedRooms: cleanRooms,
               }
             : u
         )
@@ -1057,6 +1242,7 @@ export function SecurityApp() {
                 phone: payload.phone,
                 password: payload.password,
                 roles: payload.roles,
+                assignedRooms: cleanRooms,
               }
             : null
         );
@@ -1071,6 +1257,7 @@ export function SecurityApp() {
       phone: payload.phone,
       password: payload.password,
       roles: payload.roles,
+      assignedRooms: cleanRooms,
       isActive: true,
     };
     setUsers((prev) => [...prev, newUser]);
@@ -1122,13 +1309,14 @@ export function SecurityApp() {
     0
   );
 
-  const handleBulkConfirmArrival = () => {
+  const handleBulkConfirmArrival = async () => {
     const targetIds = Array.from(selectedPermIds);
     if (targetIds.length === 0) return;
+    const actionNowIso = new Date().toISOString();
 
     if (syncMode === "database") {
       setSelectedPermIds(new Set());
-      void mutateAndSync<{
+      const res = await mutateAndSync<{
         processedCount?: number;
         skippedCount?: number;
         skippedBy?: string[];
@@ -1136,32 +1324,31 @@ export function SecurityApp() {
       }>("/api/permissions/check-in", "POST", {
         actorUserId: currentUser.id,
         permissionIds: targetIds,
-        actualReturnAt: REFERENCE_NOW_ISO,
-      }).then((res) => {
-        if (!res) return;
-        const processed = res.processedCount ?? 0;
-        const skipped = res.skippedCount ?? 0;
-        if (skipped > 0 && processed === 0) {
-          showNotice(
-            "info",
-            `Semua pilihan sudah dikonfirmasi lebih dulu oleh ${
-              res.skippedBy?.join(", ") || "petugas lain"
-            }.`
-          );
-        } else if (skipped > 0) {
-          showNotice(
-            "success",
-            `${processed} santri dikonfirmasi (${skipped} sudah dikonfirmasi oleh ${
-              res.skippedBy?.join(", ") || "petugas lain"
-            }).`
-          );
-        } else {
-          showNotice(
-            "success",
-            `${processed} santri berhasil dikonfirmasi & tersinkron.`
-          );
-        }
+        actualReturnAt: actionNowIso,
       });
+      if (!res) return;
+      const processed = res.processedCount ?? 0;
+      const skipped = res.skippedCount ?? 0;
+      if (skipped > 0 && processed === 0) {
+        showNotice(
+          "info",
+          `Semua pilihan sudah dikonfirmasi lebih dulu oleh ${
+            res.skippedBy?.join(", ") || "petugas lain"
+          }.`
+        );
+      } else if (skipped > 0) {
+        showNotice(
+          "success",
+          `${processed} santri dikonfirmasi (${skipped} sudah dikonfirmasi oleh ${
+            res.skippedBy?.join(", ") || "petugas lain"
+          }).`
+        );
+      } else {
+        showNotice(
+          "success",
+          `${processed} santri berhasil dikonfirmasi & tersinkron.`
+        );
+      }
       return;
     }
 
@@ -1171,14 +1358,11 @@ export function SecurityApp() {
         if (!selectedPermIds.has(p.id) || p.status !== "SEDANG_DI_LUAR") {
           return p;
         }
-        const liveLate = computeLateMinutes(
-          p.expectedReturnAt,
-          REFERENCE_NOW_ISO
-        );
+        const liveLate = computeLateMinutes(p.expectedReturnAt, actionNowIso);
         affectedStudentIds.add(p.studentId);
         return {
           ...p,
-          actualReturnAt: REFERENCE_NOW_ISO,
+          actualReturnAt: actionNowIso,
           lateMinutes: liveLate,
           status: liveLate > 0 ? "KEMBALI_TERLAMBAT" : "KEMBALI_TEPAT_WAKTU",
           checkedInBy: currentUser.name,
@@ -1197,17 +1381,18 @@ export function SecurityApp() {
     setSelectedPermIds(new Set());
   };
 
-  const handleBulkPunishment = (data: {
+  const handleBulkPunishment = async (data: {
     punishmentDecision: string;
     punishmentStatus: Exclude<PunishmentStatus, "TIDAK_ADA">;
     alsoConfirmArrival: boolean;
   }) => {
     const targetIds = Array.from(selectedPermIds);
     if (targetIds.length === 0) return;
+    const actionNowIso = new Date().toISOString();
 
     if (syncMode === "database") {
       setSelectedPermIds(new Set());
-      void mutateAndSync<{
+      const res = await mutateAndSync<{
         updatedCount?: number;
         checkedInCount?: number;
         error?: string;
@@ -1217,13 +1402,12 @@ export function SecurityApp() {
         punishmentDecision: data.punishmentDecision,
         punishmentStatus: data.punishmentStatus,
         alsoConfirmArrival: data.alsoConfirmArrival,
-      }).then((res) => {
-        if (!res) return;
-        showNotice(
-          "success",
-          `Hukuman diterapkan ke ${res.updatedCount ?? targetIds.length} data & tersinkron.`
-        );
       });
+      if (!res) return;
+      showNotice(
+        "success",
+        `Hukuman diterapkan ke ${res.updatedCount ?? targetIds.length} data & tersinkron.`
+      );
       return;
     }
 
@@ -1251,7 +1435,7 @@ export function SecurityApp() {
             )})`,
             severity: p.lateMinutes >= 120 ? "SEDANG" : "RINGAN",
             points: 15,
-            occurredAt: REFERENCE_NOW_ISO,
+            occurredAt: actionNowIso,
             location: "Pos Gerbang Utama",
             description: `Izin tujuan ${p.destination}. Ditetapkan lewat hukuman masal.`,
             recordedBy: currentUser.name,
@@ -1269,13 +1453,13 @@ export function SecurityApp() {
         const willCheckIn =
           data.alsoConfirmArrival && p.status === "SEDANG_DI_LUAR";
         const liveLate = willCheckIn
-          ? computeLateMinutes(p.expectedReturnAt, REFERENCE_NOW_ISO)
+          ? computeLateMinutes(p.expectedReturnAt, actionNowIso)
           : p.lateMinutes;
         return {
           ...p,
           ...(willCheckIn
             ? {
-                actualReturnAt: REFERENCE_NOW_ISO,
+                actualReturnAt: actionNowIso,
                 lateMinutes: liveLate,
                 status:
                   liveLate > 0 ? "KEMBALI_TERLAMBAT" : "KEMBALI_TEPAT_WAKTU",
@@ -1311,7 +1495,7 @@ export function SecurityApp() {
     setSelectedPermIds(new Set());
   };
 
-  const handleBulkViolationStatus = (
+  const handleBulkViolationStatus = async (
     status: ViolationRecord["sanctionStatus"]
   ) => {
     const targetIds = Array.from(selectedVioIds);
@@ -1319,17 +1503,16 @@ export function SecurityApp() {
 
     if (syncMode === "database") {
       setSelectedVioIds(new Set());
-      void mutateAndSync("/api/violations", "PATCH", {
+      const res = await mutateAndSync("/api/violations", "PATCH", {
         ids: targetIds,
         sanctionStatus: status,
-      }).then((res) => {
-        if (res) {
-          showNotice(
-            "success",
-            `${targetIds.length} pelanggaran diperbarui & tersinkron.`
-          );
-        }
       });
+      if (res) {
+        showNotice(
+          "success",
+          `${targetIds.length} pelanggaran diperbarui & tersinkron.`
+        );
+      }
       return;
     }
 
@@ -1341,7 +1524,7 @@ export function SecurityApp() {
     setSelectedVioIds(new Set());
   };
 
-  const handleBulkCreatePermission = (data: {
+  const handleBulkCreatePermission = async (data: {
     category: PermissionCategory;
     destination: string;
     reason: string;
@@ -1353,7 +1536,7 @@ export function SecurityApp() {
 
     if (syncMode === "database") {
       setSelectedStudentIds(new Set());
-      void mutateAndSync("/api/permissions", "POST", {
+      const res = await mutateAndSync("/api/permissions", "POST", {
         actorUserId: currentUser.id,
         studentIds: targetIds,
         category: data.category,
@@ -1361,14 +1544,13 @@ export function SecurityApp() {
         reason: data.reason,
         exitAt: data.exitAt,
         expectedReturnAt: data.expectedReturnAt,
-      }).then((res) => {
-        if (res) {
-          showNotice(
-            "success",
-            `${targetIds.length} izin santri diterbitkan & tersinkron.`
-          );
-        }
       });
+      if (res) {
+        showNotice(
+          "success",
+          `${targetIds.length} izin santri diterbitkan & tersinkron.`
+        );
+      }
       return;
     }
 
@@ -1461,6 +1643,12 @@ export function SecurityApp() {
       : []),
     { id: "siswa", label: "Santri", icon: Users },
   ];
+
+  const hasPembinaNavOverflow =
+    navItems.length > 5 && navItems.some((item) => item.id === "pembina");
+  const mobileNavItems = hasPembinaNavOverflow
+    ? navItems.filter((item) => item.id !== "pembina")
+    : navItems;
 
   const pageTitleMap: Record<TabId, string> = {
     beranda: "Beranda",
@@ -1559,7 +1747,7 @@ export function SecurityApp() {
             </div>
             <button
               type="button"
-              onClick={() => setCurrentUser(null)}
+              onClick={() => void handleLogout()}
               className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
               <LogOut className="h-3.5 w-3.5" />
@@ -1586,19 +1774,38 @@ export function SecurityApp() {
                   {currentUser.name}
                   <span className="hidden sm:inline">
                     {" "}
-                    • {formatDayDateWIB(REFERENCE_NOW_ISO)}
+                    • {formatDayDateWIB(nowIso)}
                   </span>
                 </p>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              {hasPembinaNavOverflow && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("pembina")}
+                  aria-label="Pembina"
+                  title="Buka Dashboard Pembina"
+                  className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition lg:hidden ${
+                    activeTab === "pembina"
+                      ? "border-violet-600 bg-violet-50 text-violet-800"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden min-[420px]:inline">Pembina</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => void syncFromServer(true)}
                 title={
                   syncMode === "database"
-                    ? "Sinkron Multi-Petugas Aktif (ketuk untuk muat ulang)"
+                    ? `Sinkron Multi-Petugas Aktif${
+                        syncAgeLabel ? ` (${syncAgeLabel})` : ""
+                      } — ketuk untuk muat ulang`
                     : "Mode Demo Lokal (ketuk untuk coba hubungkan DB)"
                 }
                 className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition ${
@@ -1613,7 +1820,11 @@ export function SecurityApp() {
                   }`}
                 />
                 <span className="hidden sm:inline">
-                  {syncMode === "database" ? "Sinkron" : "Lokal"}
+                  {syncMode === "database"
+                    ? syncAgeLabel
+                      ? `Sinkron • ${syncAgeLabel}`
+                      : "Sinkron"
+                    : "Lokal"}
                 </span>
               </button>
 
@@ -1633,7 +1844,7 @@ export function SecurityApp() {
 
               <button
                 type="button"
-                onClick={() => setCurrentUser(null)}
+                onClick={() => void handleLogout()}
                 aria-label="Keluar"
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 lg:hidden"
               >
@@ -1680,6 +1891,41 @@ export function SecurityApp() {
                 </div>
               </div>
 
+              {isAdvisorScoped && (
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs ${
+                    currentUser.assignedRooms.length > 0
+                      ? "border-violet-200 bg-violet-50/70 text-violet-900"
+                      : "border-amber-200 bg-amber-50 text-amber-900"
+                  }`}
+                >
+                  {currentUser.assignedRooms.length > 0 ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold">Kamar Binaan Anda:</span>
+                        {currentUser.assignedRooms.map((room) => (
+                          <span
+                            key={`${room.dormitory}-${room.room}`}
+                            className="inline-flex items-center rounded-full bg-white px-2.5 py-0.5 font-semibold text-violet-800 ring-1 ring-violet-200"
+                          >
+                            {formatAdvisorRoomLabel(room)}
+                          </span>
+                        ))}
+                      </div>
+                      <span className="font-mono font-bold text-violet-800">
+                        {scopedStudents.length} Santri Binaan
+                      </span>
+                    </>
+                  ) : (
+                    <span>
+                      <span className="font-bold">Kamar Binaan Belum Diatur:</span>{" "}
+                      Hubungi Admin untuk menetapkan kamar yang Anda bina agar
+                      data santri binaan tampil di sini.
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* KPI Grid */}
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
                 {canViewSecurity && (
@@ -1719,7 +1965,7 @@ export function SecurityApp() {
                       {activeViolationsCount}
                     </p>
                     <p className="mt-0.5 text-[11px] text-slate-500">
-                      Dari {violations.length} catatan
+                      Dari {scopedViolations.length} catatan
                     </p>
                   </button>
                 )}
@@ -1741,7 +1987,7 @@ export function SecurityApp() {
                       {sickTodayCount}
                     </p>
                     <p className="mt-0.5 text-[11px] text-sky-700">
-                      {medicalTreatments.length} riwayat berobat
+                      {scopedMedicalTreatments.length} riwayat berobat
                     </p>
                   </button>
                 )}
@@ -1752,10 +1998,10 @@ export function SecurityApp() {
                   className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-2xs transition hover:border-teal-300"
                 >
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Total Santri
+                    {isAdvisorScoped ? "Santri Binaan" : "Total Santri"}
                   </p>
                   <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-teal-700">
-                    {students.length}
+                    {scopedStudents.length}
                   </p>
                   <p className="mt-0.5 text-[11px] text-slate-500">
                     {classCounts.length} kelas aktif
@@ -1860,7 +2106,7 @@ export function SecurityApp() {
                     </p>
                   ) : (
                     <div className="grid gap-2 sm:grid-cols-2">
-                      {uksVisits
+                      {scopedUksVisits
                         .filter((u) => u.status === "SEDANG_SAKIT")
                         .map((u) => {
                           const stu = studentMap.get(u.studentId);
@@ -2026,6 +2272,81 @@ export function SecurityApp() {
               </div>
 
               {/* Filter Tambahan Perizinan (Asrama, Kelas, Jenis, Urutkan) */}
+              {!permFilterOpen &&
+                (permDormFilter !== "SEMUA" ||
+                  permClassFilter !== "SEMUA" ||
+                  permCategoryFilter !== "SEMUA" ||
+                  permSort !== "TERLAMBAT") && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {permDormFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setPermDormFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        <span>Asrama: {permDormFilter}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {permClassFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setPermClassFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        <span>Kelas: {permClassFilter}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {permCategoryFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setPermCategoryFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        <span>
+                          Jenis:{" "}
+                          {permCategoryFilter === "SAKIT"
+                            ? "Sakit"
+                            : permCategoryFilter === "ACARA"
+                              ? "Acara / Libur"
+                              : "Lainnya"}
+                        </span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {permSort !== "TERLAMBAT" && (
+                      <button
+                        type="button"
+                        onClick={() => setPermSort("TERLAMBAT")}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <span>
+                          Urut:{" "}
+                          {permSort === "NAMA_ASC"
+                            ? "Nama A–Z"
+                            : permSort === "KAMAR_ASC"
+                              ? "Asrama & Kamar"
+                              : "Terbaru Keluar"}
+                        </span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPermDormFilter("SEMUA");
+                        setPermClassFilter("SEMUA");
+                        setPermCategoryFilter("SEMUA");
+                        setPermSort("TERLAMBAT");
+                      }}
+                      className="px-1.5 py-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+
               {permFilterOpen && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2184,7 +2505,8 @@ export function SecurityApp() {
                       label: "Konfirmasi Datang",
                       tone: "primary",
                       disabled: selectedActiveOutCount === 0,
-                      onClick: handleBulkConfirmArrival,
+                      onClick: () =>
+                        setBulkConfirmState({ kind: "PERMIT_ARRIVAL" }),
                     },
                     {
                       id: "bulk-punish",
@@ -2212,7 +2534,7 @@ export function SecurityApp() {
                       {
                         id: "SEMUA",
                         label: "Semua",
-                        count: violations.length,
+                        count: scopedViolations.length,
                         badgeCls: "bg-slate-200 text-slate-800",
                         activeText: "text-slate-900",
                       },
@@ -2336,6 +2658,93 @@ export function SecurityApp() {
               </div>
 
               {/* Filter Tambahan Pelanggaran (Asrama, Kelas, Tingkat, Status, Urutkan) */}
+              {!vioFilterOpen &&
+                (vioDormFilter !== "SEMUA" ||
+                  vioClassFilter !== "SEMUA" ||
+                  vioSeverityFilter !== "SEMUA" ||
+                  vioStatusFilter !== "SEMUA" ||
+                  vioSort !== "TERBARU") && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {vioDormFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setVioDormFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                      >
+                        <span>Asrama: {vioDormFilter}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {vioClassFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setVioClassFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                      >
+                        <span>Kelas: {vioClassFilter}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {vioSeverityFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setVioSeverityFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                      >
+                        <span>Tingkat: {vioSeverityFilter}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {vioStatusFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setVioStatusFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                      >
+                        <span>
+                          Sanksi:{" "}
+                          {vioStatusFilter === "SELESAI"
+                            ? "Tuntas"
+                            : vioStatusFilter === "SEDANG_BERJALAN"
+                              ? "Sedang Berjalan"
+                              : "Belum Dijalankan"}
+                        </span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {vioSort !== "TERBARU" && (
+                      <button
+                        type="button"
+                        onClick={() => setVioSort("TERBARU")}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <span>
+                          Urut:{" "}
+                          {vioSort === "POIN_DESC"
+                            ? "Poin Tertinggi"
+                            : vioSort === "NAMA_ASC"
+                              ? "Nama A–Z"
+                              : "Asrama & Kamar"}
+                        </span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVioDormFilter("SEMUA");
+                        setVioClassFilter("SEMUA");
+                        setVioSeverityFilter("SEMUA");
+                        setVioStatusFilter("SEMUA");
+                        setVioSort("TERBARU");
+                      }}
+                      className="px-1.5 py-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+
               {vioFilterOpen && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2473,7 +2882,9 @@ export function SecurityApp() {
                               />
                             </th>
                           )}
-                          <th className="px-3.5 py-3">Santri</th>
+                          <th className="sticky left-0 z-20 bg-slate-50/95 px-3.5 py-3 shadow-[1px_0_0_0_#e2e8f0] md:static md:bg-transparent md:shadow-none">
+                            Santri
+                          </th>
                           <th className="px-3.5 py-3">Pelanggaran</th>
                           <th className="px-3.5 py-3">Waktu & Lokasi</th>
                           <th className="px-3.5 py-3">Tindak Lanjut</th>
@@ -2510,7 +2921,13 @@ export function SecurityApp() {
                                   />
                                 </td>
                               )}
-                              <td className="px-3.5 py-2.5 align-middle">
+                              <td
+                                className={`sticky left-0 z-[5] px-3.5 py-2.5 align-middle shadow-[1px_0_0_0_#f1f5f9] md:static md:shadow-none ${
+                                  isSelected
+                                    ? "bg-rose-50 md:bg-transparent"
+                                    : "bg-white md:bg-transparent"
+                                }`}
+                              >
                                 <button
                                   type="button"
                                   onClick={() => setSelectedStudentId(stu.id)}
@@ -2740,14 +3157,21 @@ export function SecurityApp() {
                       id: "bulk-vio-done",
                       label: "Tandai Tuntas",
                       tone: "success",
-                      onClick: () => handleBulkViolationStatus("SELESAI"),
+                      onClick: () =>
+                        setBulkConfirmState({
+                          kind: "VIOLATION_STATUS",
+                          status: "SELESAI",
+                        }),
                     },
                     {
                       id: "bulk-vio-reopen",
                       label: "Buka Ulang",
                       tone: "neutral",
                       onClick: () =>
-                        handleBulkViolationStatus("BELUM_DIJALANKAN"),
+                        setBulkConfirmState({
+                          kind: "VIOLATION_STATUS",
+                          status: "BELUM_DIJALANKAN",
+                        }),
                     },
                   ]}
                 />
@@ -2757,11 +3181,11 @@ export function SecurityApp() {
 
           {activeTab === "kesehatan" && canViewHealth && (
             <HealthModule
-              students={students}
-              uksVisits={uksVisits}
-              medicalTreatments={medicalTreatments}
+              students={scopedStudents}
+              uksVisits={scopedUksVisits}
+              medicalTreatments={scopedMedicalTreatments}
               canEdit={hasHealthEdit}
-              referenceNowIso={REFERENCE_NOW_ISO}
+              referenceNowIso={nowIso}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               onSelectStudent={setSelectedStudentId}
@@ -2774,13 +3198,16 @@ export function SecurityApp() {
 
           {activeTab === "pembina" && hasAdvisorRole && (
             <AdvisorModule
+              currentUser={currentUser}
+              isAdvisorScoped={isAdvisorScoped}
               users={users}
               canManageUsers={isAdmin}
-              students={students}
+              students={scopedStudents}
+              allRoomOptions={allRoomOptions}
               permissions={enrichedPermissions}
-              violations={violations}
-              uksVisits={uksVisits}
-              medicalTreatments={medicalTreatments}
+              violations={scopedViolations}
+              uksVisits={scopedUksVisits}
+              medicalTreatments={scopedMedicalTreatments}
               onNavigateTab={(tab) => setActiveTab(tab)}
               onSelectStudent={setSelectedStudentId}
               onSaveUser={handleSaveUser}
@@ -2794,14 +3221,17 @@ export function SecurityApp() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-bold text-slate-900">
-                      Ringkasan Santri & Rekap Kelas
+                      {isAdvisorScoped
+                        ? "Ringkasan Santri Binaan & Rekap Kelas"
+                        : "Ringkasan Santri & Rekap Kelas"}
                     </h2>
                     <p className="text-xs text-slate-500">
                       Ketuk kartu status atau kelas di bawah untuk menyaring cepat
                     </p>
                   </div>
                   <span className="shrink-0 whitespace-nowrap rounded-full bg-teal-50 px-3 py-1 font-mono text-xs font-bold text-teal-800 ring-1 ring-inset ring-teal-600/20">
-                    Total {students.length.toLocaleString("id-ID")} Santri
+                    Total {scopedStudents.length.toLocaleString("id-ID")}{" "}
+                    {isAdvisorScoped ? "Santri Binaan" : "Santri"}
                   </span>
                 </div>
 
@@ -2885,7 +3315,7 @@ export function SecurityApp() {
                     {classes.map((cls) => {
                       const count =
                         cls === "SEMUA"
-                          ? students.length
+                          ? scopedStudents.length
                           : classCounts.find(([name]) => name === cls)?.[1] ?? 0;
                       const active = classFilter === cls;
                       return (
@@ -2980,6 +3410,77 @@ export function SecurityApp() {
               </div>
 
               {/* Filter Tambahan Santri (Asrama, Kelas, Status, Urutkan) */}
+              {!studentFilterOpen &&
+                (dormFilter !== "SEMUA" ||
+                  classFilter !== "SEMUA" ||
+                  studentStatusFilter !== "SEMUA" ||
+                  studentSort !== "NAMA_ASC") && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {dormFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setDormFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        <span>Asrama: {dormFilter}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {classFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setClassFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        <span>Kelas: {classFilter}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {studentStatusFilter !== "SEMUA" && (
+                      <button
+                        type="button"
+                        onClick={() => setStudentStatusFilter("SEMUA")}
+                        className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+                      >
+                        <span>
+                          Status:{" "}
+                          {studentStatusFilter === "DI_LUAR"
+                            ? "Sedang Di Luar / Telat"
+                            : "Poin ≥ 30 (SP)"}
+                        </span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {studentSort !== "NAMA_ASC" && (
+                      <button
+                        type="button"
+                        onClick={() => setStudentSort("NAMA_ASC")}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <span>
+                          Urut:{" "}
+                          {studentSort === "POIN_DESC"
+                            ? "Poin Tertinggi"
+                            : "Asrama & Kamar"}
+                        </span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDormFilter("SEMUA");
+                        setClassFilter("SEMUA");
+                        setStudentStatusFilter("SEMUA");
+                        setStudentSort("NAMA_ASC");
+                      }}
+                      className="px-1.5 py-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+
               {studentFilterOpen && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3105,7 +3606,9 @@ export function SecurityApp() {
                               />
                             </th>
                           )}
-                          <th className="px-3.5 py-3">Santri</th>
+                          <th className="sticky left-0 z-20 bg-slate-50/95 px-3.5 py-3 shadow-[1px_0_0_0_#e2e8f0] md:static md:bg-transparent md:shadow-none">
+                            Santri
+                          </th>
                           <th className="px-3.5 py-3">Kelas & Asrama</th>
                           <th className="px-3.5 py-3">Status</th>
                           <th className="px-3.5 py-3">Poin</th>
@@ -3145,7 +3648,13 @@ export function SecurityApp() {
                                   />
                                 </td>
                               )}
-                              <td className="px-3.5 py-2.5 align-middle">
+                              <td
+                                className={`sticky left-0 z-[5] px-3.5 py-2.5 align-middle shadow-[1px_0_0_0_#f1f5f9] md:static md:shadow-none ${
+                                  isSelected
+                                    ? "bg-teal-50 md:bg-transparent"
+                                    : "bg-white md:bg-transparent"
+                                }`}
+                              >
                                 <p className="font-bold text-slate-900">
                                   {stu.name}
                                 </p>
@@ -3318,10 +3827,10 @@ export function SecurityApp() {
         <div
           className="grid w-full"
           style={{
-            gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
+            gridTemplateColumns: `repeat(${mobileNavItems.length}, minmax(0, 1fr))`,
           }}
         >
-          {navItems.map((item) => {
+          {mobileNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -3329,11 +3838,7 @@ export function SecurityApp() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`relative flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 font-semibold transition-colors ${
-                  navItems.length >= 6
-                    ? "text-[9.5px] tracking-tighter"
-                    : "text-[10px] tracking-tight"
-                } ${
+                className={`relative flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] font-semibold tracking-tight transition-colors ${
                   active ? "text-teal-700" : "text-slate-500"
                 }`}
               >
@@ -3363,13 +3868,19 @@ export function SecurityApp() {
         </div>
       </nav>
 
+      {viewMode === "card" &&
+        (activeTab === "izin" ||
+          activeTab === "pelanggaran" ||
+          activeTab === "kesehatan" ||
+          activeTab === "siswa") && <ScrollToTopButton />}
+
       {/* Modals / Bottom Sheets */}
       <StudentDetailSheet
         student={selectedStudent}
         permissions={enrichedPermissions}
-        violations={violations}
-        uksVisits={uksVisits}
-        medicalTreatments={medicalTreatments}
+        violations={scopedViolations}
+        uksVisits={scopedUksVisits}
+        medicalTreatments={scopedMedicalTreatments}
         canEditSecurity={hasSecurityEdit}
         onClose={() => setSelectedStudentId(null)}
         onQuickPermission={(id) => {
@@ -3391,9 +3902,9 @@ export function SecurityApp() {
       <NewPermissionSheet
         key={`perm-${newPermOpen}-${newPermDefaultStudent}`}
         open={newPermOpen}
-        students={students}
+        students={scopedStudents}
         defaultStudentId={newPermDefaultStudent}
-        referenceNowIso={REFERENCE_NOW_ISO}
+        referenceNowIso={nowIso}
         onClose={() => setNewPermOpen(false)}
         onSubmit={handleCreatePermission}
       />
@@ -3402,7 +3913,7 @@ export function SecurityApp() {
         key={`checkin-${checkInPermissionId ?? "none"}`}
         permission={checkInPerm}
         student={checkInStudent}
-        referenceNowIso={REFERENCE_NOW_ISO}
+        referenceNowIso={nowIso}
         onClose={() => setCheckInPermissionId(null)}
         onConfirm={handleConfirmCheckIn}
       />
@@ -3410,9 +3921,9 @@ export function SecurityApp() {
       <NewViolationSheet
         key={`vio-${newVioOpen}-${newVioDefaultStudent}`}
         open={newVioOpen}
-        students={students}
+        students={scopedStudents}
         defaultStudentId={newVioDefaultStudent}
-        referenceNowIso={REFERENCE_NOW_ISO}
+        referenceNowIso={nowIso}
         onClose={() => setNewVioOpen(false)}
         onSubmit={handleCreateViolation}
       />
@@ -3430,9 +3941,59 @@ export function SecurityApp() {
         key={`bulk-perm-${bulkPermOpen}`}
         open={bulkPermOpen}
         selectedCount={selectedStudentIds.size}
-        referenceNowIso={REFERENCE_NOW_ISO}
+        referenceNowIso={nowIso}
         onClose={() => setBulkPermOpen(false)}
         onSubmit={handleBulkCreatePermission}
+      />
+
+      <BulkConfirmModal
+        open={bulkConfirmState !== null}
+        title={
+          bulkConfirmState?.kind === "PERMIT_ARRIVAL"
+            ? `Konfirmasi ${selectedActiveOutCount.toLocaleString("id-ID")} Kedatangan Santri?`
+            : bulkConfirmState?.status === "SELESAI"
+              ? `Tandai ${selectedVioIds.size.toLocaleString("id-ID")} Pelanggaran Tuntas?`
+              : `Buka Ulang ${selectedVioIds.size.toLocaleString("id-ID")} Pelanggaran?`
+        }
+        description={
+          bulkConfirmState?.kind === "PERMIT_ARRIVAL"
+            ? "Status santri terpilih yang masih di luar akan diubah menjadi Di Pondok dan jam kedatangan dicatat otomatis saat ini."
+            : bulkConfirmState?.status === "SELESAI"
+              ? "Seluruh catatan pelanggaran terpilih akan ditandai selesai / tuntas."
+              : "Status sanksi pelanggaran terpilih akan dikembalikan menjadi Belum Dijalankan."
+        }
+        confirmLabel={
+          bulkConfirmState?.kind === "PERMIT_ARRIVAL"
+            ? `Konfirmasi ${selectedActiveOutCount.toLocaleString("id-ID")} Santri`
+            : bulkConfirmState?.status === "SELESAI"
+              ? "Ya, Tandai Tuntas"
+              : "Ya, Buka Ulang"
+        }
+        tone={
+          bulkConfirmState?.kind === "PERMIT_ARRIVAL"
+            ? "primary"
+            : bulkConfirmState?.status === "SELESAI"
+              ? "success"
+              : "amber"
+        }
+        isLoading={bulkConfirmLoading}
+        onCancel={() => {
+          if (!bulkConfirmLoading) setBulkConfirmState(null);
+        }}
+        onConfirm={async () => {
+          if (!bulkConfirmState || bulkConfirmLoading) return;
+          setBulkConfirmLoading(true);
+          try {
+            if (bulkConfirmState.kind === "PERMIT_ARRIVAL") {
+              await handleBulkConfirmArrival();
+            } else {
+              await handleBulkViolationStatus(bulkConfirmState.status);
+            }
+          } finally {
+            setBulkConfirmLoading(false);
+            setBulkConfirmState(null);
+          }
+        }}
       />
 
       {lightboxPhoto && (

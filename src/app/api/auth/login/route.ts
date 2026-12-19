@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { ensureDatabaseSeeded } from "@/lib/db-sync";
+import { ensureDatabaseSeeded, serializeDbUser } from "@/lib/db-sync";
 import { INITIAL_USERS } from "@/lib/mock-data";
+import {
+  createSessionToken,
+  getSessionCookieOptions,
+} from "@/lib/auth-session";
 
 export async function POST(request: Request) {
   try {
@@ -11,13 +15,24 @@ export async function POST(request: Request) {
       quickLoginUserId?: string;
     };
 
+    const isDemoAllowed =
+      process.env.NODE_ENV !== "production" ||
+      process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+
+    if (body.quickLoginUserId && !isDemoAllowed) {
+      return NextResponse.json(
+        { error: "Masuk cepat demo dinonaktifkan pada mode produksi." },
+        { status: 403 }
+      );
+    }
+
     try {
       await ensureDatabaseSeeded();
 
       if (body.quickLoginUserId) {
         const user = await prisma.user.findUnique({
           where: { id: body.quickLoginUserId },
-          include: { roles: true },
+          include: { roles: true, advisorRooms: true },
         });
         if (!user || !user.isActive) {
           return NextResponse.json(
@@ -25,18 +40,15 @@ export async function POST(request: Request) {
             { status: 401 }
           );
         }
-        return NextResponse.json({
+        const res = NextResponse.json({
           source: "database",
-          user: {
-            id: user.id,
-            name: user.name,
-            username: user.username,
-            phone: user.phone ?? "",
-            password: "",
-            roles: user.roles.map((r) => r.role),
-            isActive: user.isActive,
-          },
+          user: serializeDbUser(user),
         });
+        res.cookies.set({
+          ...getSessionCookieOptions(request),
+          value: createSessionToken(user.id),
+        });
+        return res;
       }
 
       const username = body.username?.trim().toLowerCase() ?? "";
@@ -50,7 +62,7 @@ export async function POST(request: Request) {
 
       const user = await prisma.user.findUnique({
         where: { username },
-        include: { roles: true },
+        include: { roles: true, advisorRooms: true },
       });
 
       if (!user || !user.isActive || user.passwordHash !== password) {
@@ -60,18 +72,15 @@ export async function POST(request: Request) {
         );
       }
 
-      return NextResponse.json({
+      const res = NextResponse.json({
         source: "database",
-        user: {
-          id: user.id,
-          name: user.name,
-          username: user.username,
-          phone: user.phone ?? "",
-          password: "",
-          roles: user.roles.map((r) => r.role),
-          isActive: user.isActive,
-        },
+        user: serializeDbUser(user),
       });
+      res.cookies.set({
+        ...getSessionCookieOptions(request),
+        value: createSessionToken(user.id),
+      });
+      return res;
     } catch {
       // Fallback to demo users when DB is unavailable
       if (body.quickLoginUserId) {
@@ -84,10 +93,15 @@ export async function POST(request: Request) {
             { status: 401 }
           );
         }
-        return NextResponse.json({
+        const res = NextResponse.json({
           source: "fallback",
           user: { ...found, password: "" },
         });
+        res.cookies.set({
+          ...getSessionCookieOptions(request),
+          value: createSessionToken(found.id),
+        });
+        return res;
       }
 
       const username = body.username?.trim().toLowerCase() ?? "";
@@ -104,10 +118,15 @@ export async function POST(request: Request) {
           { status: 401 }
         );
       }
-      return NextResponse.json({
+      const res = NextResponse.json({
         source: "fallback",
         user: { ...found, password: "" },
       });
+      res.cookies.set({
+        ...getSessionCookieOptions(request),
+        value: createSessionToken(found.id),
+      });
+      return res;
     }
   } catch {
     return NextResponse.json(

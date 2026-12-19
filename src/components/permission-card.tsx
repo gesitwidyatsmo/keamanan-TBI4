@@ -1,11 +1,23 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Loader2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Loader2,
+  MessageCircle,
+} from "lucide-react";
 import type { PermissionRecord, Student } from "@/lib/types";
 import { formatDateTimeWIB, formatDurationMinutes } from "@/lib/format";
 import { useInfiniteSlice } from "@/lib/use-infinite-slice";
 import { CategoryBadge, PunishmentBadge } from "@/components/status-badge";
 import { SelectAllCheckbox } from "@/components/bulk-action-bar";
+
+function buildLateWaUrl(student: Student, lateMinutes: number): string {
+  const msg = `Assalamu'alaikum ${student.guardianName}, menginformasikan ananda ${student.name} (${student.className}) telah melewati batas waktu kembali izin selama ${formatDurationMinutes(lateMinutes)}. Mohon konfirmasinya. Terima kasih.`;
+  return `https://wa.me/${student.guardianPhone}?text=${encodeURIComponent(msg)}`;
+}
 
 interface PermissionCardProps {
   permission: PermissionRecord;
@@ -27,6 +39,7 @@ export function PermissionCard({
   const isOut = permission.status === "SEDANG_DI_LUAR";
   const isLate = permission.lateMinutes > 0;
   const isCompact = variant === "compact";
+  const showLateWa = isOut && isLate && Boolean(student.guardianPhone);
 
   return (
     <div
@@ -157,21 +170,42 @@ export function PermissionCard({
         </div>
       )}
 
-      {/* Action CTA */}
-      {isOut && canEdit && (
-        <button
-          type="button"
-          onClick={() => onCheckIn(permission.id)}
-          className={`flex h-11 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold text-white transition active:scale-[0.99] ${
-            isLate
-              ? "bg-rose-600 hover:bg-rose-700"
-              : "bg-teal-700 hover:bg-teal-800"
-          }`}
-        >
-          <Clock className="h-4 w-4 shrink-0" />
-          {isLate ? "Catat Masuk & Beri Hukuman" : "Konfirmasi Sudah Datang"}
-        </button>
-      )}
+      {/* Action CTA + Quick WA for Overdue */}
+      {(isOut && canEdit) || showLateWa ? (
+        <div className="flex items-center gap-2">
+          {isOut && canEdit && (
+            <button
+              type="button"
+              onClick={() => onCheckIn(permission.id)}
+              className={`flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold text-white transition active:scale-[0.99] ${
+                isLate
+                  ? "bg-rose-600 hover:bg-rose-700"
+                  : "bg-teal-700 hover:bg-teal-800"
+              }`}
+            >
+              <Clock className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {isLate
+                  ? "Catat Masuk & Beri Hukuman"
+                  : "Konfirmasi Sudah Datang"}
+              </span>
+            </button>
+          )}
+          {showLateWa && (
+            <a
+              href={buildLateWaUrl(student, permission.lateMinutes)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 ${
+                !(isOut && canEdit) ? "w-full" : ""
+              }`}
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              <span>WA Wali</span>
+            </a>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -225,7 +259,7 @@ export function PermissionTable({
         className="max-h-[65vh] min-h-[280px] overflow-auto"
       >
         <table className="w-full min-w-[780px] border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs shadow-[0_1px_0_0_#e2e8f0]">
+          <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
             <tr className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
               {canEdit && (
                 <th className="w-11 px-3 py-3 text-center">
@@ -237,7 +271,9 @@ export function PermissionTable({
                   />
                 </th>
               )}
-              <th className="px-3.5 py-3">Santri</th>
+              <th className="sticky left-0 z-20 min-w-[148px] max-w-[185px] bg-slate-50 px-3.5 py-3 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:static md:max-w-none md:shadow-none">
+                Santri
+              </th>
               <th className="px-3.5 py-3">Izin & Tujuan</th>
               <th className="px-3.5 py-3">Jadwal</th>
               <th className="px-3.5 py-3">Status</th>
@@ -251,6 +287,11 @@ export function PermissionTable({
               const isOut = perm.status === "SEDANG_DI_LUAR";
               const isLate = perm.lateMinutes > 0;
               const isSelected = selectedIds.has(perm.id);
+              const stickyCellBg = isSelected
+                ? "bg-teal-50"
+                : isOut && isLate
+                  ? "bg-rose-50"
+                  : "bg-white";
 
               return (
                 <tr
@@ -277,16 +318,18 @@ export function PermissionTable({
                       />
                     </td>
                   )}
-                  <td className="px-3.5 py-2.5 align-middle">
+                  <td
+                    className={`sticky left-0 z-[5] min-w-[148px] max-w-[185px] px-3.5 py-2.5 align-middle shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)] md:static md:max-w-none md:bg-transparent md:shadow-none ${stickyCellBg}`}
+                  >
                     <button
                       type="button"
                       onClick={() => onSelectStudent(stu.id)}
-                      className="text-left group"
+                      className="w-full text-left group"
                     >
-                      <p className="font-bold text-slate-900 group-hover:text-teal-700 group-hover:underline">
+                      <p className="truncate font-bold text-slate-900 group-hover:text-teal-700 group-hover:underline">
                         {stu.name}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="truncate text-[11px] text-slate-500">
                         <span className="font-mono">{stu.nis}</span> • {stu.room} •{" "}
                         {stu.className}
                       </p>
@@ -367,28 +410,42 @@ export function PermissionTable({
                     </div>
                   </td>
                   <td className="px-3.5 py-2.5 align-middle text-right whitespace-nowrap">
-                    {isOut && canEdit ? (
-                      <button
-                        type="button"
-                        onClick={() => onCheckIn(perm.id)}
-                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold text-white ${
-                          isLate
-                            ? "bg-rose-600 hover:bg-rose-700"
-                            : "bg-teal-700 hover:bg-teal-800"
-                        }`}
-                      >
-                        <Clock className="h-3.5 w-3.5 shrink-0" />
-                        {isLate ? "Hukuman" : "Konfirmasi"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onSelectStudent(stu.id)}
-                        className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        Detail
-                      </button>
-                    )}
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {isOut && isLate && stu.guardianPhone && (
+                        <a
+                          href={buildLateWaUrl(stu, perm.lateMinutes)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Hubungi WA Wali"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2 text-[11px] font-bold text-white hover:bg-emerald-700"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                          WA
+                        </a>
+                      )}
+                      {isOut && canEdit ? (
+                        <button
+                          type="button"
+                          onClick={() => onCheckIn(perm.id)}
+                          className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold text-white ${
+                            isLate
+                              ? "bg-rose-600 hover:bg-rose-700"
+                              : "bg-teal-700 hover:bg-teal-800"
+                          }`}
+                        >
+                          <Clock className="h-3.5 w-3.5 shrink-0" />
+                          {isLate ? "Hukuman" : "Konfirmasi"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onSelectStudent(stu.id)}
+                          className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Detail
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

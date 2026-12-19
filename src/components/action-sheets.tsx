@@ -42,7 +42,7 @@ interface NewPermissionSheetProps {
     reason: string;
     exitAt: string;
     expectedReturnAt: string;
-  }) => void;
+  }) => Promise<void> | void;
 }
 
 export function NewPermissionSheet({
@@ -63,8 +63,11 @@ export function NewPermissionSheet({
   const [expectedReturnLocal, setExpectedReturnLocal] = useState(
     "2026-12-19T17:00"
   );
+  const [saving, setSaving] = useState(false);
 
-  useOverlayClose(open, onClose);
+  useOverlayClose(open, () => {
+    if (!saving) onClose();
+  });
 
   if (!open) return null;
 
@@ -74,20 +77,25 @@ export function NewPermissionSheet({
     { value: "LAINNYA", label: "Izin Lainnya" },
   ];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentId || !destination.trim() || !reason.trim()) return;
-    onSubmit({
-      studentId,
-      category,
-      destination: destination.trim(),
-      reason: reason.trim(),
-      exitAt: fromWibDateTimeInput(exitLocal),
-      expectedReturnAt: fromWibDateTimeInput(expectedReturnLocal),
-    });
-    setDestination("");
-    setReason("");
-    onClose();
+    if (!studentId || !destination.trim() || !reason.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSubmit({
+        studentId,
+        category,
+        destination: destination.trim(),
+        reason: reason.trim(),
+        exitAt: fromWibDateTimeInput(exitLocal),
+        expectedReturnAt: fromWibDateTimeInput(expectedReturnLocal),
+      });
+      setDestination("");
+      setReason("");
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -212,10 +220,11 @@ export function NewPermissionSheet({
           <div className="pt-2 pb-2">
             <button
               type="submit"
-              disabled={!studentId}
-              className="flex h-12 w-full items-center justify-center rounded-xl bg-teal-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={!studentId || saving}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Simpan & Izinkan Pulang/Keluar
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {saving ? "Menyimpan..." : "Simpan & Izinkan Pulang/Keluar"}
             </button>
           </div>
         </form>
@@ -236,7 +245,7 @@ interface CheckInSheetProps {
     punishmentDecision: string | null;
     punishmentStatus: PunishmentStatus;
     notes: string;
-  }) => void;
+  }) => Promise<void> | void;
 }
 
 export function CheckInSheet({
@@ -253,8 +262,11 @@ export function CheckInSheet({
   const [punishmentStatus, setPunishmentStatus] =
     useState<Exclude<PunishmentStatus, "TIDAK_ADA">>("BELUM_DIJALANKAN");
   const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  useOverlayClose(Boolean(permission && student), onClose);
+  useOverlayClose(Boolean(permission && student), () => {
+    if (!saving) onClose();
+  });
 
   if (!permission || !student) return null;
 
@@ -264,22 +276,28 @@ export function CheckInSheet({
   );
   const isLate = lateMinutes > 0;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const finalDecision = isLate
       ? customPunishment.trim() || selectedPunishment
       : null;
-    onConfirm({
-      permissionId: permission.id,
-      actualReturnAt: referenceNowIso,
-      lateMinutes,
-      punishmentDecision: finalDecision,
-      punishmentStatus: isLate ? punishmentStatus : "TIDAK_ADA",
-      notes: notes.trim(),
-    });
-    setCustomPunishment("");
-    setNotes("");
-    onClose();
+    setSaving(true);
+    try {
+      await onConfirm({
+        permissionId: permission.id,
+        actualReturnAt: referenceNowIso,
+        lateMinutes,
+        punishmentDecision: finalDecision,
+        punishmentStatus: isLate ? punishmentStatus : "TIDAK_ADA",
+        notes: notes.trim(),
+      });
+      setCustomPunishment("");
+      setNotes("");
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -448,16 +466,23 @@ export function CheckInSheet({
 
           <button
             type="submit"
-            className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm ${
+            disabled={saving}
+            className={`flex h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm disabled:opacity-60 ${
               isLate
                 ? "bg-rose-600 hover:bg-rose-700"
                 : "bg-teal-700 hover:bg-teal-800"
             }`}
           >
-            <Clock className="h-4 w-4" />
-            {isLate
-              ? "Catat Masuk & Simpan Hukuman"
-              : "Konfirmasi Sudah Datang"}
+            {saving ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Clock className="h-4 w-4" />
+            )}
+            {saving
+              ? "Menyimpan..."
+              : isLate
+                ? "Catat Masuk & Simpan Hukuman"
+                : "Konfirmasi Sudah Datang"}
           </button>
         </form>
       </div>
@@ -482,7 +507,7 @@ interface NewViolationSheetProps {
     sanction: string;
     photoUrl: string | null;
     photoPublicId: string | null;
-  }) => void;
+  }) => Promise<void> | void;
 }
 
 export function NewViolationSheet({
@@ -509,8 +534,11 @@ export function NewViolationSheet({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoNotice, setPhotoNotice] = useState<string>("");
   const [photoError, setPhotoError] = useState<string>("");
+  const [saving, setSaving] = useState(false);
 
-  useOverlayClose(open, onClose);
+  useOverlayClose(open, () => {
+    if (!saving) onClose();
+  });
 
   if (!open) return null;
 
@@ -542,29 +570,40 @@ export function NewViolationSheet({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentId || !title.trim() || !sanction.trim() || uploadingPhoto) {
+    if (
+      !studentId ||
+      !title.trim() ||
+      !sanction.trim() ||
+      uploadingPhoto ||
+      saving
+    ) {
       return;
     }
-    onSubmit({
-      studentId,
-      title: title.trim(),
-      severity,
-      points: Number(points) || 5,
-      occurredAt: fromWibDateTimeInput(occurredLocal),
-      location: location.trim() || "Area Pondok",
-      description: description.trim() || title.trim(),
-      sanction: sanction.trim(),
-      photoUrl,
-      photoPublicId,
-    });
-    setTitle("");
-    setDescription("");
-    setPhotoUrl(null);
-    setPhotoPublicId(null);
-    setPhotoNotice("");
-    onClose();
+    setSaving(true);
+    try {
+      await onSubmit({
+        studentId,
+        title: title.trim(),
+        severity,
+        points: Number(points) || 5,
+        occurredAt: fromWibDateTimeInput(occurredLocal),
+        location: location.trim() || "Area Pondok",
+        description: description.trim() || title.trim(),
+        sanction: sanction.trim(),
+        photoUrl,
+        photoPublicId,
+      });
+      setTitle("");
+      setDescription("");
+      setPhotoUrl(null);
+      setPhotoPublicId(null);
+      setPhotoNotice("");
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -787,10 +826,11 @@ export function NewViolationSheet({
 
           <button
             type="submit"
-            disabled={!studentId || uploadingPhoto}
-            className="flex h-12 w-full items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!studentId || uploadingPhoto || saving}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Simpan Catatan Pelanggaran
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {saving ? "Menyimpan..." : "Simpan Catatan Pelanggaran"}
           </button>
         </form>
       </div>
@@ -807,7 +847,7 @@ interface BulkPunishmentSheetProps {
     punishmentDecision: string;
     punishmentStatus: Exclude<PunishmentStatus, "TIDAK_ADA">;
     alsoConfirmArrival: boolean;
-  }) => void;
+  }) => Promise<void> | void;
 }
 
 export function BulkPunishmentSheet({
@@ -824,22 +864,30 @@ export function BulkPunishmentSheet({
   const [punishmentStatus, setPunishmentStatus] =
     useState<Exclude<PunishmentStatus, "TIDAK_ADA">>("BELUM_DIJALANKAN");
   const [alsoConfirmArrival, setAlsoConfirmArrival] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  useOverlayClose(open, onClose);
+  useOverlayClose(open, () => {
+    if (!saving) onClose();
+  });
 
   if (!open || selectedCount === 0) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const decision = customPunishment.trim() || selectedPunishment;
-    if (!decision) return;
-    onSubmit({
-      punishmentDecision: decision,
-      punishmentStatus,
-      alsoConfirmArrival,
-    });
-    setCustomPunishment("");
-    onClose();
+    if (!decision || saving) return;
+    setSaving(true);
+    try {
+      await onSubmit({
+        punishmentDecision: decision,
+        punishmentStatus,
+        alsoConfirmArrival,
+      });
+      setCustomPunishment("");
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -960,9 +1008,13 @@ export function BulkPunishmentSheet({
 
           <button
             type="submit"
-            className="flex h-12 w-full items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-rose-700"
+            disabled={saving}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-60"
           >
-            Simpan Hukuman ({selectedCount.toLocaleString("id-ID")} Santri)
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {saving
+              ? "Menyimpan..."
+              : `Simpan Hukuman (${selectedCount.toLocaleString("id-ID")} Santri)`}
           </button>
         </form>
       </div>
@@ -981,7 +1033,7 @@ interface BulkPermissionSheetProps {
     reason: string;
     exitAt: string;
     expectedReturnAt: string;
-  }) => void;
+  }) => Promise<void> | void;
 }
 
 export function BulkPermissionSheet({
@@ -1000,8 +1052,11 @@ export function BulkPermissionSheet({
   const [expectedReturnLocal, setExpectedReturnLocal] = useState(
     "2026-12-27T17:00"
   );
+  const [saving, setSaving] = useState(false);
 
-  useOverlayClose(open, onClose);
+  useOverlayClose(open, () => {
+    if (!saving) onClose();
+  });
 
   if (!open || selectedCount === 0) return null;
 
@@ -1011,17 +1066,22 @@ export function BulkPermissionSheet({
     { value: "LAINNYA", label: "Izin Lainnya" },
   ];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!destination.trim() || !reason.trim()) return;
-    onSubmit({
-      category,
-      destination: destination.trim(),
-      reason: reason.trim(),
-      exitAt: fromWibDateTimeInput(exitLocal),
-      expectedReturnAt: fromWibDateTimeInput(expectedReturnLocal),
-    });
-    onClose();
+    if (!destination.trim() || !reason.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSubmit({
+        category,
+        destination: destination.trim(),
+        reason: reason.trim(),
+        exitAt: fromWibDateTimeInput(exitLocal),
+        expectedReturnAt: fromWibDateTimeInput(expectedReturnLocal),
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1136,9 +1196,13 @@ export function BulkPermissionSheet({
 
           <button
             type="submit"
-            className="flex h-12 w-full items-center justify-center rounded-xl bg-teal-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
+            disabled={saving}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-60"
           >
-            Simpan Izin ({selectedCount.toLocaleString("id-ID")} Santri)
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {saving
+              ? "Menyimpan..."
+              : `Simpan Izin (${selectedCount.toLocaleString("id-ID")} Santri)`}
           </button>
         </form>
       </div>

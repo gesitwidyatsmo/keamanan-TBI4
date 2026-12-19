@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { REFERENCE_NOW_ISO } from "@/lib/constants";
 import type { UksStatus } from "@/lib/types";
 
 export async function POST(request: Request) {
@@ -72,7 +71,7 @@ export async function PATCH(request: Request) {
 
     const exitDate =
       body.status === "SEMBUH"
-        ? new Date(body.exitedAt ?? REFERENCE_NOW_ISO)
+        ? new Date(body.exitedAt ?? new Date().toISOString())
         : undefined;
 
     const updated = await prisma.uksVisit.updateMany({

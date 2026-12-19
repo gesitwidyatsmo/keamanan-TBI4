@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { REFERENCE_NOW_ISO } from "@/lib/constants";
 import { computeLateMinutes, formatDurationMinutes } from "@/lib/format";
 import type { PunishmentStatus } from "@/lib/types";
 
@@ -34,7 +33,7 @@ export async function POST(request: Request) {
         })
       : null;
 
-    const actualReturnIso = REFERENCE_NOW_ISO;
+    const actualReturnIso = new Date().toISOString();
     const claimMarkerDate = new Date(
       new Date(actualReturnIso).getTime() + (Date.now() % 999)
     );

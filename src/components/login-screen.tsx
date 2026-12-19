@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { HeartPulse, Loader2, Lock, Shield, UserCheck } from "lucide-react";
+import { BedDouble, HeartPulse, Loader2, Lock, Shield, UserCheck } from "lucide-react";
 import type { AppUser } from "@/lib/types";
+import { formatAdvisorRoomLabel } from "@/lib/advisor-scope";
 import { RoleBadge } from "@/components/status-badge";
 
 interface LoginScreenProps {
@@ -20,6 +21,10 @@ export function LoginScreen({
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const showDemoQuickLogin =
+    process.env.NODE_ENV !== "production" ||
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,45 +170,57 @@ export function LoginScreen({
           </form>
         </div>
 
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-            <UserCheck className="h-4 w-4 text-teal-700" />
-            <span>Masuk Cepat Akun Demo (Uji Multi-Role)</span>
-          </div>
-          <p className="text-xs text-slate-500">
-            Ketuk salah satu akun di bawah untuk mencoba akses 1 role, 2 role,
-            atau ketiganya sekaligus (password default:{" "}
-            <code className="font-mono font-semibold">123</code>).
-          </p>
+        {showDemoQuickLogin && (
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+              <UserCheck className="h-4 w-4 text-teal-700" />
+              <span>Masuk Cepat Akun Demo (Uji Multi-Role)</span>
+            </div>
+            <p className="text-xs text-slate-500">
+              Ketuk salah satu akun di bawah untuk mencoba akses 1 role, 2 role,
+              atau ketiganya sekaligus (password default:{" "}
+              <code className="font-mono font-semibold">123</code>).
+            </p>
 
-          <div className="space-y-2">
-            {users
-              .filter((u) => u.isActive)
-              .map((user) => (
-                <button
-                  key={user.id}
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void handleQuickLogin(user)}
-                  className="flex w-full flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-teal-500 hover:bg-teal-50/40 disabled:opacity-60"
-                >
-                  <div className="w-full min-w-0">
-                    <p className="truncate text-sm font-bold text-slate-900">
-                      {user.name}
-                    </p>
-                    <p className="truncate font-mono text-[11px] text-slate-500">
-                      @{user.username} • {user.phone}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {user.roles.map((r) => (
-                      <RoleBadge key={r} role={r} />
-                    ))}
-                  </div>
-                </button>
-              ))}
+            <div className="space-y-2">
+              {users
+                .filter((u) => u.isActive)
+                .map((user) => (
+                  <button
+                    key={user.id}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleQuickLogin(user)}
+                    className="flex w-full flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-teal-500 hover:bg-teal-50/40 disabled:opacity-60"
+                  >
+                    <div className="w-full min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900">
+                        {user.name}
+                      </p>
+                      <p className="truncate font-mono text-[11px] text-slate-500">
+                        @{user.username} • {user.phone}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {user.roles.map((r) => (
+                        <RoleBadge key={r} role={r} />
+                      ))}
+                      {user.roles.includes("PEMBINA") &&
+                        user.assignedRooms?.map((room) => (
+                          <span
+                            key={`${user.id}-${room.dormitory}-${room.room}`}
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-800 ring-1 ring-inset ring-violet-600/20"
+                          >
+                            <BedDouble className="h-3 w-3 shrink-0" />
+                            {formatAdvisorRoomLabel(room)}
+                          </span>
+                        ))}
+                    </div>
+                  </button>
+                ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex items-center justify-center gap-2 text-[11px] text-slate-400">
           <HeartPulse className="h-3.5 w-3.5" />

@@ -64,6 +64,7 @@ model User {
   updatedAt    DateTime @updatedAt
 
   roles                UserRoleAssignment[]
+  advisorRooms         AdvisorRoomAssignment[]
   approvedPermissions  Permission[]         @relation("PermissionApprovedBy")
   checkedInPermissions Permission[]         @relation("PermissionCheckedInBy")
   recordedViolations   Violation[]          @relation("ViolationRecordedBy")
@@ -81,6 +82,19 @@ model UserRoleAssignment {
 
   @@unique([userId, role])
   @@index([role])
+}
+
+model AdvisorRoomAssignment {
+  id        String   @id @default(cuid())
+  userId    String
+  dormitory String
+  room      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dormitory, room])
+  @@index([dormitory, room])
 }
 
 model Student {
