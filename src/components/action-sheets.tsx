@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   AlertTriangle,
   Camera,
@@ -26,6 +26,7 @@ import {
 } from "@/lib/format";
 import { uploadViolationPhoto } from "@/lib/image-upload";
 import { STANDARD_PUNISHMENTS } from "@/lib/mock-data";
+import { useOverlayClose } from "@/lib/use-overlay-close";
 import { StudentPicker } from "@/components/student-picker";
 
 interface NewPermissionSheetProps {
@@ -63,14 +64,7 @@ export function NewPermissionSheet({
     "2026-12-19T17:00"
   );
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  useOverlayClose(open, onClose);
 
   if (!open) return null;
 
@@ -260,14 +254,7 @@ export function CheckInSheet({
     useState<Exclude<PunishmentStatus, "TIDAK_ADA">>("BELUM_DIJALANKAN");
   const [notes, setNotes] = useState("");
 
-  useEffect(() => {
-    if (!permission || !student) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [permission, student, onClose]);
+  useOverlayClose(Boolean(permission && student), onClose);
 
   if (!permission || !student) return null;
 
@@ -523,14 +510,7 @@ export function NewViolationSheet({
   const [photoNotice, setPhotoNotice] = useState<string>("");
   const [photoError, setPhotoError] = useState<string>("");
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  useOverlayClose(open, onClose);
 
   if (!open) return null;
 
@@ -811,6 +791,354 @@ export function NewViolationSheet({
             className="flex h-12 w-full items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Simpan Catatan Pelanggaran
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+interface BulkPunishmentSheetProps {
+  open: boolean;
+  selectedCount: number;
+  activeOutCount: number;
+  onClose: () => void;
+  onSubmit: (data: {
+    punishmentDecision: string;
+    punishmentStatus: Exclude<PunishmentStatus, "TIDAK_ADA">;
+    alsoConfirmArrival: boolean;
+  }) => void;
+}
+
+export function BulkPunishmentSheet({
+  open,
+  selectedCount,
+  activeOutCount,
+  onClose,
+  onSubmit,
+}: BulkPunishmentSheetProps) {
+  const [selectedPunishment, setSelectedPunishment] = useState(
+    STANDARD_PUNISHMENTS[1]
+  );
+  const [customPunishment, setCustomPunishment] = useState("");
+  const [punishmentStatus, setPunishmentStatus] =
+    useState<Exclude<PunishmentStatus, "TIDAK_ADA">>("BELUM_DIJALANKAN");
+  const [alsoConfirmArrival, setAlsoConfirmArrival] = useState(true);
+
+  useOverlayClose(open, onClose);
+
+  if (!open || selectedCount === 0) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const decision = customPunishment.trim() || selectedPunishment;
+    if (!decision) return;
+    onSubmit({
+      punishmentDecision: decision,
+      punishmentStatus,
+      alsoConfirmArrival,
+    });
+    setCustomPunishment("");
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px] md:items-center"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl md:max-w-lg md:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex justify-center pt-2.5 pb-1 md:hidden">
+          <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+        </div>
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 md:px-6">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Beri Hukuman Masal ({selectedCount.toLocaleString("id-ID")} Data)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Terapkan keputusan hukuman untuk seluruh perizinan terpilih
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto px-4 py-4 space-y-4 md:px-6"
+        >
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Pilih Keputusan Hukuman
+            </label>
+            <div className="space-y-1.5">
+              {STANDARD_PUNISHMENTS.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPunishment(item);
+                    setCustomPunishment("");
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2.5 text-left text-xs font-medium min-h-[42px] transition-colors ${
+                    !customPunishment && selectedPunishment === item
+                      ? "border-rose-600 bg-rose-50 text-rose-900 ring-1 ring-rose-600"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Atau Tulis Hukuman Khusus (Opsional)
+            </label>
+            <input
+              type="text"
+              value={customPunishment}
+              onChange={(e) => setCustomPunishment(e.target.value)}
+              placeholder="Contoh: Membersihkan aula & setor hafalan..."
+              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-rose-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Status Pelaksanaan Hukuman
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: "BELUM_DIJALANKAN", label: "Belum" },
+                  { value: "SEDANG_BERJALAN", label: "Berjalan" },
+                  { value: "SELESAI", label: "Tuntas" },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.value}
+                  type="button"
+                  onClick={() => setPunishmentStatus(st.value)}
+                  className={`min-h-[40px] rounded-xl border px-2 py-1.5 text-xs font-semibold ${
+                    punishmentStatus === st.value
+                      ? "border-rose-600 bg-rose-600 text-white"
+                      : "border-slate-200 bg-white text-slate-700"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeOutCount > 0 && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={alsoConfirmArrival}
+                onChange={(e) => setAlsoConfirmArrival(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-teal-700"
+              />
+              <span>
+                Sekaligus konfirmasi sudah datang untuk{" "}
+                <strong>{activeOutCount.toLocaleString("id-ID")}</strong> santri
+                yang masih berstatus di luar pondok.
+              </span>
+            </label>
+          )}
+
+          <button
+            type="submit"
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-rose-600 px-4 text-sm font-bold text-white shadow-sm hover:bg-rose-700"
+          >
+            Simpan Hukuman ({selectedCount.toLocaleString("id-ID")} Santri)
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+interface BulkPermissionSheetProps {
+  open: boolean;
+  selectedCount: number;
+  referenceNowIso: string;
+  onClose: () => void;
+  onSubmit: (data: {
+    category: PermissionCategory;
+    destination: string;
+    reason: string;
+    exitAt: string;
+    expectedReturnAt: string;
+  }) => void;
+}
+
+export function BulkPermissionSheet({
+  open,
+  selectedCount,
+  referenceNowIso,
+  onClose,
+  onSubmit,
+}: BulkPermissionSheetProps) {
+  const [category, setCategory] = useState<PermissionCategory>("ACARA");
+  const [destination, setDestination] = useState("Rumah Wali Masing-masing");
+  const [reason, setReason] = useState("Libur semester");
+  const [exitLocal, setExitLocal] = useState(
+    toWibDateTimeInput(referenceNowIso)
+  );
+  const [expectedReturnLocal, setExpectedReturnLocal] = useState(
+    "2026-12-27T17:00"
+  );
+
+  useOverlayClose(open, onClose);
+
+  if (!open || selectedCount === 0) return null;
+
+  const categories: { value: PermissionCategory; label: string }[] = [
+    { value: "SAKIT", label: "Izin Sakit" },
+    { value: "ACARA", label: "Izin Ada Acara" },
+    { value: "LAINNYA", label: "Izin Lainnya" },
+  ];
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!destination.trim() || !reason.trim()) return;
+    onSubmit({
+      category,
+      destination: destination.trim(),
+      reason: reason.trim(),
+      exitAt: fromWibDateTimeInput(exitLocal),
+      expectedReturnAt: fromWibDateTimeInput(expectedReturnLocal),
+    });
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px] md:items-center"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl md:max-w-lg md:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex justify-center pt-2.5 pb-1 md:hidden">
+          <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+        </div>
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 md:px-6">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Catat Izin Masal ({selectedCount.toLocaleString("id-ID")} Santri)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Terbitkan izin keluar sekaligus untuk santri terpilih
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto px-4 py-4 space-y-4 md:px-6"
+        >
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Jenis Izin
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {categories.map((cat) => (
+                <button
+                  key={cat.value}
+                  type="button"
+                  onClick={() => setCategory(cat.value)}
+                  className={`min-h-[44px] rounded-xl border px-2 py-2 text-xs font-semibold transition-colors ${
+                    category === cat.value
+                      ? "border-teal-700 bg-teal-50 text-teal-800"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Tujuan / Lokasi
+            </label>
+            <input
+              type="text"
+              required
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Alasan Keperluan
+            </label>
+            <input
+              type="text"
+              required
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Tgl. Pulang / Keluar
+              </label>
+              <input
+                type="datetime-local"
+                required
+                value={exitLocal}
+                onChange={(e) => setExitLocal(e.target.value)}
+                className="h-11 w-full min-w-0 rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Pantau Tgl. Kembali
+              </label>
+              <input
+                type="datetime-local"
+                required
+                value={expectedReturnLocal}
+                onChange={(e) => setExpectedReturnLocal(e.target.value)}
+                className="h-11 w-full min-w-0 rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-teal-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-teal-800"
+          >
+            Simpan Izin ({selectedCount.toLocaleString("id-ID")} Santri)
           </button>
         </form>
       </div>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
   CheckCircle2,
   Hospital,
+  Loader2,
   Plus,
   Search,
   Stethoscope,
@@ -22,7 +23,11 @@ import {
   toWibDateTimeInput,
 } from "@/lib/format";
 import { UksStatusBadge } from "@/components/status-badge";
+import { useOverlayClose } from "@/lib/use-overlay-close";
+import { useInfiniteSlice } from "@/lib/use-infinite-slice";
 import { StudentPicker } from "@/components/student-picker";
+import { ViewModeToggle, type ViewMode } from "@/components/view-mode-toggle";
+import { BulkActionBar, SelectAllCheckbox } from "@/components/bulk-action-bar";
 
 interface HealthModuleProps {
   students: Student[];
@@ -30,6 +35,8 @@ interface HealthModuleProps {
   medicalTreatments: MedicalTreatmentRecord[];
   canEdit: boolean;
   referenceNowIso: string;
+  viewMode?: ViewMode;
+  onViewModeChange?: (mode: ViewMode) => void;
   onSelectStudent: (studentId: string) => void;
   onCreateUksVisit: (data: {
     studentId: string;
@@ -40,6 +47,7 @@ interface HealthModuleProps {
     notes: string;
   }) => void;
   onUpdateUksStatus: (visitId: string, status: UksStatus) => void;
+  onBulkUpdateUksStatus?: (visitIds: string[], status: UksStatus) => void;
   onCreateMedicalTreatment: (data: {
     studentId: string;
     treatedAt: string;
@@ -57,15 +65,25 @@ export function HealthModule({
   medicalTreatments,
   canEdit,
   referenceNowIso,
+  viewMode: controlledViewMode,
+  onViewModeChange,
   onSelectStudent,
   onCreateUksVisit,
   onUpdateUksStatus,
+  onBulkUpdateUksStatus,
   onCreateMedicalTreatment,
 }: HealthModuleProps) {
   const [subTab, setSubTab] = useState<"UKS" | "BEROBAT">("UKS");
   const [search, setSearch] = useState("");
+  const [localViewMode, setLocalViewMode] = useState<ViewMode>("card");
+  const [selectedUksIds, setSelectedUksIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [uksSheetOpen, setUksSheetOpen] = useState(false);
   const [medSheetOpen, setMedSheetOpen] = useState(false);
+
+  const viewMode = controlledViewMode ?? localViewMode;
+  const setViewMode = onViewModeChange ?? setLocalViewMode;
 
   const studentMap = useMemo(() => {
     const map = new Map<string, Student>();
@@ -85,16 +103,23 @@ export function HealthModule({
   );
 
   const filteredUks = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return [...uksVisits]
       .filter((v) => {
-        if (!q) return true;
+        if (terms.length === 0) return true;
         const stu = studentMap.get(v.studentId);
-        return (
-          stu?.name.toLowerCase().includes(q) ||
-          stu?.className.toLowerCase().includes(q) ||
-          v.illnessNote.toLowerCase().includes(q)
-        );
+        const haystack = [
+          stu?.name,
+          stu?.nis,
+          stu?.className,
+          stu?.dormitory,
+          stu?.room,
+          v.illnessNote,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return terms.every((t) => haystack.includes(t));
       })
       .sort(
         (a, b) =>
@@ -103,23 +128,102 @@ export function HealthModule({
   }, [uksVisits, search, studentMap]);
 
   const filteredTreatments = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return [...medicalTreatments]
       .filter((m) => {
-        if (!q) return true;
+        if (terms.length === 0) return true;
         const stu = studentMap.get(m.studentId);
-        return (
-          stu?.name.toLowerCase().includes(q) ||
-          m.facility.toLowerCase().includes(q) ||
-          m.complaint.toLowerCase().includes(q) ||
-          m.treatment.toLowerCase().includes(q)
-        );
+        const haystack = [
+          stu?.name,
+          stu?.nis,
+          stu?.className,
+          m.facility,
+          m.complaint,
+          m.treatment,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return terms.every((t) => haystack.includes(t));
       })
       .sort(
         (a, b) =>
           new Date(b.treatedAt).getTime() - new Date(a.treatedAt).getTime()
       );
   }, [medicalTreatments, search, studentMap]);
+
+  const {
+    visibleItems: uksVisibleItems,
+    visibleCount: uksVisibleCount,
+    totalCount: uksTotalCount,
+    hasMore: uksHasMore,
+    loadMore: loadMoreUks,
+    setScrollRoot: setUksScrollRoot,
+    setSentinel: setUksSentinel,
+  } = useInfiniteSlice(filteredUks, {
+    batchSize: 40,
+    resetKey: `uks-${search}-${viewMode}`,
+    useContainerRoot: viewMode === "table",
+  });
+
+  const {
+    visibleItems: medVisibleItems,
+    visibleCount: medVisibleCount,
+    totalCount: medTotalCount,
+    hasMore: medHasMore,
+    loadMore: loadMoreMed,
+    setScrollRoot: setMedScrollRoot,
+    setSentinel: setMedSentinel,
+  } = useInfiniteSlice(filteredTreatments, {
+    batchSize: 40,
+    resetKey: `med-${search}-${viewMode}`,
+    useContainerRoot: viewMode === "table",
+  });
+
+  const selectedUksInFilterCount = useMemo(
+    () =>
+      filteredUks.reduce(
+        (acc, v) => (selectedUksIds.has(v.id) ? acc + 1 : acc),
+        0
+      ),
+    [filteredUks, selectedUksIds]
+  );
+
+  const toggleUksSelect = (id: string) => {
+    setSelectedUksIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleUksSelectAll = () => {
+    setSelectedUksIds((prev) => {
+      const allSelected =
+        filteredUks.length > 0 &&
+        filteredUks.every((v) => prev.has(v.id));
+      if (allSelected) {
+        const next = new Set(prev);
+        filteredUks.forEach((v) => next.delete(v.id));
+        return next;
+      }
+      const next = new Set(prev);
+      filteredUks.forEach((v) => next.add(v.id));
+      return next;
+    });
+  };
+
+  const handleBulkUksStatus = (status: UksStatus) => {
+    const ids = Array.from(selectedUksIds);
+    if (ids.length === 0) return;
+    if (onBulkUpdateUksStatus) {
+      onBulkUpdateUksStatus(ids, status);
+    } else {
+      ids.forEach((id) => onUpdateUksStatus(id, status));
+    }
+    setSelectedUksIds(new Set());
+  };
 
   return (
     <div className="space-y-4">
@@ -251,31 +355,174 @@ export function HealthModule({
         )}
       </div>
 
-      {/* Search bar */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={
-            subTab === "UKS"
-              ? "Cari nama santri, kelas, atau keluhan UKS..."
-              : "Cari nama santri, klinik/RS, atau riwayat sakit..."
-          }
-          className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-sky-600 focus:outline-none"
-        />
+      {/* Search & view mode bar */}
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={
+              subTab === "UKS"
+                ? "Cari nama santri, kelas, atau keluhan UKS..."
+                : "Cari nama santri, klinik/RS, atau riwayat sakit..."
+            }
+            className={`h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 text-sm focus:border-sky-600 focus:outline-none ${
+              search ? "pr-9" : "pr-3"
+            }`}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Hapus pencarian"
+              className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <ViewModeToggle value={viewMode} onChange={setViewMode} />
       </div>
 
       {/* Subtab Content */}
       {subTab === "UKS" ? (
-        <div className="space-y-3">
-          {filteredUks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-              Belum ada data kunjungan UKS yang sesuai pencarian.
+        filteredUks.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            Belum ada data kunjungan UKS yang sesuai pencarian.
+          </div>
+        ) : viewMode === "table" ? (
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+            <div
+              ref={setUksScrollRoot}
+              className="max-h-[65vh] min-h-[260px] overflow-auto"
+            >
+              <table className="w-full min-w-[700px] border-collapse text-left text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs shadow-[0_1px_0_0_#e2e8f0]">
+                  <tr className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    {canEdit && (
+                      <th className="w-11 px-3 py-3 text-center">
+                        <SelectAllCheckbox
+                          totalCount={filteredUks.length}
+                          selectedCount={selectedUksInFilterCount}
+                          onToggleAll={toggleUksSelectAll}
+                          ariaLabel="Pilih semua kunjungan UKS"
+                        />
+                      </th>
+                    )}
+                    <th className="px-3.5 py-3">Santri</th>
+                    <th className="px-3.5 py-3">Keterangan Sakit</th>
+                    <th className="px-3.5 py-3">Masuk / Keluar</th>
+                    <th className="px-3.5 py-3">Status</th>
+                    <th className="px-3.5 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {uksVisibleItems.map((visit) => {
+                    const stu = studentMap.get(visit.studentId);
+                    if (!stu) return null;
+                    const isSelected = selectedUksIds.has(visit.id);
+                    return (
+                      <tr
+                        key={visit.id}
+                        className={`transition-colors ${
+                          isSelected ? "bg-sky-50/70" : "hover:bg-slate-50/80"
+                        }`}
+                      >
+                        {canEdit && (
+                          <td className="px-3 py-3 text-center align-middle">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleUksSelect(visit.id)}
+                              aria-label={`Pilih ${stu.name}`}
+                              className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-sky-700"
+                            />
+                          </td>
+                        )}
+                        <td className="px-3.5 py-2.5 align-middle">
+                          <button
+                            type="button"
+                            onClick={() => onSelectStudent(stu.id)}
+                            className="text-left group"
+                          >
+                            <p className="font-bold text-slate-900 group-hover:text-sky-700 group-hover:underline">
+                              {stu.name}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {stu.room} • {stu.className}
+                            </p>
+                          </button>
+                        </td>
+                        <td className="max-w-[240px] px-3.5 py-2.5 align-middle space-y-0.5">
+                          <p className="font-medium text-slate-800">{visit.illnessNote}</p>
+                          {visit.notes && (
+                            <p className="text-[11px] text-slate-500">{visit.notes}</p>
+                          )}
+                        </td>
+                        <td className="px-3.5 py-2.5 align-middle font-mono text-[11px] whitespace-nowrap space-y-0.5 text-slate-600">
+                          <p>Masuk: {formatDateTimeWIB(visit.enteredAt)}</p>
+                          <p>
+                            {visit.exitedAt
+                              ? `Keluar: ${formatDateTimeWIB(visit.exitedAt)}`
+                              : "Masih di UKS"}
+                          </p>
+                        </td>
+                        <td className="px-3.5 py-2.5 align-middle">
+                          <UksStatusBadge status={visit.status} />
+                        </td>
+                        <td className="px-3.5 py-2.5 align-middle text-right whitespace-nowrap">
+                          {canEdit && visit.status === "SEDANG_SAKIT" ? (
+                            <button
+                              type="button"
+                              onClick={() => onUpdateUksStatus(visit.id, "SEMBUH")}
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Sembuh
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onSelectStudent(stu.id)}
+                              className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Detail
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {uksHasMore && (
+                    <tr ref={setUksSentinel} aria-hidden="true">
+                      <td colSpan={canEdit ? 6 : 5} className="h-2 p-0" />
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
-          ) : (
-            filteredUks.map((visit) => {
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-3.5 py-2 text-[11px] text-slate-500">
+              <span className="font-mono">
+                Menampilkan {uksVisibleCount.toLocaleString("id-ID")} dari{" "}
+                {uksTotalCount.toLocaleString("id-ID")} data UKS
+              </span>
+              {uksHasMore && (
+                <button
+                  type="button"
+                  onClick={loadMoreUks}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-slate-100"
+                >
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Muat +40 lagi
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {uksVisibleItems.map((visit) => {
               const stu = studentMap.get(visit.studentId);
               if (!stu) return null;
               return (
@@ -327,71 +574,200 @@ export function HealthModule({
                   </div>
                 </div>
               );
-            })
-          )}
+            })}
+            {uksHasMore && (
+              <div ref={setUksSentinel} className="py-2 text-center">
+                <button
+                  type="button"
+                  onClick={loadMoreUks}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700"
+                >
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Muat lebih banyak
+                </button>
+              </div>
+            )}
+          </div>
+        )
+      ) : filteredTreatments.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+          Belum ada catatan berobat / riwayat sakit yang sesuai pencarian.
+        </div>
+      ) : viewMode === "table" ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+          <div
+            ref={setMedScrollRoot}
+            className="max-h-[65vh] min-h-[260px] overflow-auto"
+          >
+            <table className="w-full min-w-[700px] border-collapse text-left text-xs">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs shadow-[0_1px_0_0_#e2e8f0]">
+                <tr className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  <th className="px-3.5 py-3">Santri</th>
+                  <th className="px-3.5 py-3">Fasilitas</th>
+                  <th className="px-3.5 py-3">Keluhan & Penanganan</th>
+                  <th className="px-3.5 py-3">Tanggal</th>
+                  <th className="px-3.5 py-3">Pendamping</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {medVisibleItems.map((med) => {
+                  const stu = studentMap.get(med.studentId);
+                  if (!stu) return null;
+                  return (
+                    <tr key={med.id} className="hover:bg-slate-50/80">
+                      <td className="px-3.5 py-2.5 align-middle">
+                        <button
+                          type="button"
+                          onClick={() => onSelectStudent(stu.id)}
+                          className="text-left group"
+                        >
+                          <p className="font-bold text-slate-900 group-hover:text-sky-700 group-hover:underline">
+                            {stu.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {stu.room} • {stu.className}
+                          </p>
+                        </button>
+                      </td>
+                      <td className="px-3.5 py-2.5 align-middle">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20">
+                          <Hospital className="h-3 w-3 shrink-0" />
+                          {med.facility}
+                        </span>
+                      </td>
+                      <td className="max-w-[260px] px-3.5 py-2.5 align-middle space-y-0.5">
+                        <p className="font-medium text-slate-800">{med.complaint}</p>
+                        <p className="text-[11px] text-slate-600">{med.treatment}</p>
+                        {med.followUp && (
+                          <p className="text-[11px] text-slate-500">
+                            Lanjut: {med.followUp}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2.5 align-middle font-mono text-[11px] whitespace-nowrap text-slate-600">
+                        {formatDateTimeWIB(med.treatedAt)}
+                      </td>
+                      <td className="px-3.5 py-2.5 align-middle text-slate-700">
+                        {med.companion}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {medHasMore && (
+                  <tr ref={setMedSentinel} aria-hidden="true">
+                    <td colSpan={5} className="h-2 p-0" />
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-3.5 py-2 text-[11px] text-slate-500">
+            <span className="font-mono">
+              Menampilkan {medVisibleCount.toLocaleString("id-ID")} dari{" "}
+              {medTotalCount.toLocaleString("id-ID")} riwayat berobat
+            </span>
+            {medHasMore && (
+              <button
+                type="button"
+                onClick={loadMoreMed}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-slate-100"
+              >
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Muat +40 lagi
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredTreatments.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-              Belum ada catatan berobat / riwayat sakit yang sesuai pencarian.
-            </div>
-          ) : (
-            filteredTreatments.map((med) => {
-              const stu = studentMap.get(med.studentId);
-              if (!stu) return null;
-              return (
-                <div
-                  key={med.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <button
-                        type="button"
-                        onClick={() => onSelectStudent(stu.id)}
-                        className="block w-full truncate text-left text-sm font-bold text-sky-800 hover:underline"
-                      >
-                        {stu.name}
-                      </button>
-                      <p className="truncate text-xs text-slate-500">
-                        {stu.room} / {stu.className} • {stu.dormitory}
-                      </p>
-                    </div>
-                    <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20">
-                      <Hospital className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{med.facility}</span>
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl bg-slate-50 p-3 text-xs space-y-1">
-                    <p className="text-slate-700">
-                      <span className="font-semibold">Keluhan / Diagnosis:</span>{" "}
-                      {med.complaint}
+          {medVisibleItems.map((med) => {
+            const stu = studentMap.get(med.studentId);
+            if (!stu) return null;
+            return (
+              <div
+                key={med.id}
+                className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectStudent(stu.id)}
+                      className="block w-full truncate text-left text-sm font-bold text-sky-800 hover:underline"
+                    >
+                      {stu.name}
+                    </button>
+                    <p className="truncate text-xs text-slate-500">
+                      {stu.room} / {stu.className} • {stu.dormitory}
                     </p>
-                    <p className="text-slate-700">
-                      <span className="font-semibold">Penanganan / Obat:</span>{" "}
-                      {med.treatment}
-                    </p>
-                    {med.followUp && (
-                      <p className="text-slate-600">
-                        <span className="font-semibold">Tindak Lanjut:</span>{" "}
-                        {med.followUp}
-                      </p>
-                    )}
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                    <span className="font-mono">
-                      {formatDateTimeWIB(med.treatedAt)}
-                    </span>
-                    <span>Pendamping: {med.companion}</span>
-                  </div>
+                  <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20">
+                    <Hospital className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{med.facility}</span>
+                  </span>
                 </div>
-              );
-            })
+
+                <div className="rounded-xl bg-slate-50 p-3 text-xs space-y-1">
+                  <p className="text-slate-700">
+                    <span className="font-semibold">Keluhan / Diagnosis:</span>{" "}
+                    {med.complaint}
+                  </p>
+                  <p className="text-slate-700">
+                    <span className="font-semibold">Penanganan / Obat:</span>{" "}
+                    {med.treatment}
+                  </p>
+                  {med.followUp && (
+                    <p className="text-slate-600">
+                      <span className="font-semibold">Tindak Lanjut:</span>{" "}
+                      {med.followUp}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span className="font-mono">
+                    {formatDateTimeWIB(med.treatedAt)}
+                  </span>
+                  <span>Pendamping: {med.companion}</span>
+                </div>
+              </div>
+            );
+          })}
+          {medHasMore && (
+            <div ref={setMedSentinel} className="py-2 text-center">
+              <button
+                type="button"
+                onClick={loadMoreMed}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Muat lebih banyak
+              </button>
+            </div>
           )}
         </div>
+      )}
+
+      {canEdit && subTab === "UKS" && viewMode === "table" && (
+        <BulkActionBar
+          selectedCount={selectedUksIds.size}
+          entityLabel="kunjungan UKS"
+          onClear={() => setSelectedUksIds(new Set())}
+          actions={[
+            {
+              id: "uks-sembuh",
+              label: "Tandai Sembuh",
+              tone: "success",
+              onClick: () => handleBulkUksStatus("SEMBUH"),
+            },
+            {
+              id: "uks-rujuk",
+              label: "Rujuk Berobat",
+              tone: "amber",
+              onClick: () => handleBulkUksStatus("DIRUJUK"),
+            },
+          ]}
+        />
       )}
 
       {/* Modal Input UKS */}
@@ -437,13 +813,7 @@ function NewUksSheet({
   const [illnessNote, setIllnessNote] = useState("");
   const [notes, setNotes] = useState("");
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  useOverlayClose(true, onClose);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -615,13 +985,7 @@ function NewTreatmentSheet({
   const [companion, setCompanion] = useState("Petugas UKS / Keamanan");
   const [followUp, setFollowUp] = useState("");
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  useOverlayClose(true, onClose);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

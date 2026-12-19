@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -27,6 +27,7 @@ import {
   formatDayDateWIB,
   formatDurationMinutes,
 } from "@/lib/format";
+import { useOverlayClose } from "@/lib/use-overlay-close";
 import {
   CategoryBadge,
   PresenceBadge,
@@ -68,14 +69,7 @@ export function StudentDetailSheet({
     "violations" | "permissions" | "health"
   >("violations");
 
-  useEffect(() => {
-    if (!student) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [student, onClose]);
+  useOverlayClose(Boolean(student), onClose);
 
   if (!student) return null;
 

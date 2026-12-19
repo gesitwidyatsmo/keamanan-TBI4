@@ -55,170 +55,262 @@ export const INITIAL_USERS: AppUser[] = [
   },
 ];
 
-export const INITIAL_STUDENTS: Student[] = [
+const FIRST_NAMES = [
+  "Ahmad",
+  "Muhammad",
+  "Zidan",
+  "Fajar",
+  "Aulia",
+  "Bagas",
+  "Rafi",
+  "Naufal",
+  "Ilham",
+  "Farhan",
+  "Hafiz",
+  "Rizky",
+  "Arif",
+  "Dimas",
+  "Galang",
+  "Haikal",
+  "Irfan",
+  "Kautsar",
+  "Luqman",
+  "Maulana",
+  "Nabil",
+  "Qori",
+  "Rayhan",
+  "Salman",
+  "Tariq",
+];
+
+const MIDDLE_NAMES = [
+  "Fauzan",
+  "Rizki",
+  "Al-Ghifari",
+  "Nugroho",
+  "Rahman",
+  "Adi",
+  "Akbar",
+  "Pratama",
+  "Hakim",
+  "Saputra",
+  "Hidayat",
+  "Ramadhan",
+  "Syafiq",
+  "Aziz",
+  "Wijaya",
+  "Santoso",
+  "Kurniawan",
+  "Mansur",
+  "Firdaus",
+  "Zuhdi",
+];
+
+const LAST_NAMES = [
+  "Pratama",
+  "Maulana",
+  "Hidayat",
+  "Susilo",
+  "Hakim",
+  "Saputra",
+  "Setiawan",
+  "Nugraha",
+  "Purnomo",
+  "Wibowo",
+  "Kusuma",
+  "Firmansyah",
+  "Alamsyah",
+  "Utomo",
+  "Mubarok",
+  "Rosyid",
+  "Yusuf",
+  "Anshori",
+  "Bachtiar",
+  "Cahyono",
+];
+
+const CLASS_NAMES = [
+  "X Putra 1",
+  "X Putra 2",
+  "X Putra 3",
+  "XI IPA 1",
+  "XI IPA 2",
+  "XI IPS 1",
+  "XI IPS 2",
+  "XII IPA 1",
+  "XII IPA 2",
+  "XII IPS 1",
+];
+
+const DORMITORIES = [
+  "Asrama Al-Farabi",
+  "Asrama Ibnu Sina",
+  "Asrama Al-Khawarizmi",
+  "Asrama Al-Ghazali",
+];
+
+const DESTINATIONS = [
+  "Rumah Wali (Kediri)",
+  "Rumah Wali (Surabaya)",
+  "Rumah Wali (Malang)",
+  "Rumah Wali (Sidoarjo)",
+  "Rumah Wali (Blitar)",
+  "Rumah Wali (Jombang)",
+  "Rumah Wali (Tulungagung)",
+  "Rumah Wali (Mojokerto)",
+  "Rumah Wali (Gresik)",
+  "Rumah Wali (Nganjuk)",
+];
+
+const GUARDIAN_PREFIXES = ["Bpk.", "Ibu"];
+
+const SEED_STUDENT_OVERRIDES: Record<
+  number,
   {
-    id: "stu-1",
-    nis: "20260101",
+    name: string;
+    className: string;
+    dormitory: string;
+    room: string;
+    guardianName: string;
+    totalPoints: number;
+  }
+> = {
+  0: {
     name: "Ahmad Fauzan Pratama",
     className: "XI IPA 1",
     dormitory: "Asrama Al-Farabi",
     room: "Kamar 03",
     guardianName: "Bpk. Hendra Pratama",
-    guardianPhone: "6281234567801",
-    qrToken: "TBI4-20260101",
-    currentStatus: "TERLAMBAT",
     totalPoints: 35,
   },
-  {
-    id: "stu-2",
-    nis: "20260102",
+  1: {
     name: "Muhammad Rizki Maulana",
     className: "X Putra 2",
     dormitory: "Asrama Ibnu Sina",
     room: "Kamar 07",
     guardianName: "Ibu Siti Aminah",
-    guardianPhone: "6281234567802",
-    qrToken: "TBI4-20260102",
-    currentStatus: "IZIN_KELUAR",
     totalPoints: 10,
   },
-  {
-    id: "stu-3",
-    nis: "20260103",
+  2: {
     name: "Zidan Al-Ghifari",
     className: "XII IPS 1",
     dormitory: "Asrama Al-Khawarizmi",
     room: "Kamar 01",
     guardianName: "Bpk. Rahmat Hidayat",
-    guardianPhone: "6281234567803",
-    qrToken: "TBI4-20260103",
-    currentStatus: "IZIN_KELUAR",
     totalPoints: 5,
   },
-  {
-    id: "stu-4",
-    nis: "20260104",
+  3: {
     name: "Fajar Nugroho",
     className: "XI IPS 2",
     dormitory: "Asrama Al-Farabi",
     room: "Kamar 05",
     guardianName: "Bpk. Bambang Susilo",
-    guardianPhone: "6281234567804",
-    qrToken: "TBI4-20260104",
-    currentStatus: "DI_PONDOK",
     totalPoints: 55,
   },
-  {
-    id: "stu-5",
-    nis: "20260105",
+  4: {
     name: "Aulia Rahman Hakim",
     className: "X Putra 1",
     dormitory: "Asrama Ibnu Sina",
     room: "Kamar 02",
     guardianName: "Ibu Nurhayati",
-    guardianPhone: "6281234567805",
-    qrToken: "TBI4-20260105",
-    currentStatus: "DI_PONDOK",
     totalPoints: 0,
   },
-  {
-    id: "stu-6",
-    nis: "20260106",
+  5: {
     name: "Bagas Adi Saputra",
     className: "XII IPA 2",
     dormitory: "Asrama Al-Khawarizmi",
     room: "Kamar 08",
     guardianName: "Bpk. Joko Widodo",
-    guardianPhone: "6281234567806",
-    qrToken: "TBI4-20260106",
-    currentStatus: "TERLAMBAT",
     totalPoints: 20,
   },
-];
+};
 
-export const INITIAL_PERMISSIONS: PermissionRecord[] = [
-  {
-    id: "prm-1",
-    studentId: "stu-1",
-    category: "ACARA",
-    reason: "Acara pernikahan kakak kandung",
-    destination: "Kediri Kota",
-    exitAt: "2026-12-18T14:00:00+07:00",
-    expectedReturnAt: "2026-12-19T08:00:00+07:00",
-    actualReturnAt: null,
-    status: "SEDANG_DI_LUAR",
-    lateMinutes: 120,
-    approvedBy: "Ust. Arifin (Keamanan)",
-    checkedInBy: null,
-    punishmentDecision: null,
-    punishmentStatus: "TIDAK_ADA",
-  },
-  {
-    id: "prm-2",
-    studentId: "stu-6",
-    category: "SAKIT",
-    reason: "Kontrol gigi ke klinik luar",
-    destination: "Klinik Pratama Medika",
-    exitAt: "2026-12-19T07:30:00+07:00",
-    expectedReturnAt: "2026-12-19T09:30:00+07:00",
-    actualReturnAt: null,
-    status: "SEDANG_DI_LUAR",
-    lateMinutes: 30,
-    approvedBy: "Ust. Salman (UKS)",
-    checkedInBy: null,
-    punishmentDecision: null,
-    punishmentStatus: "TIDAK_ADA",
-  },
-  {
-    id: "prm-3",
-    studentId: "stu-2",
-    category: "LAINNYA",
-    reason: "Membeli kitab dan alat tulis",
-    destination: "Toko Buku Amanah",
-    exitAt: "2026-12-19T09:15:00+07:00",
-    expectedReturnAt: "2026-12-19T11:30:00+07:00",
-    actualReturnAt: null,
-    status: "SEDANG_DI_LUAR",
-    lateMinutes: 0,
-    approvedBy: "Pak Dedi",
-    checkedInBy: null,
-    punishmentDecision: null,
-    punishmentStatus: "TIDAK_ADA",
-  },
-  {
-    id: "prm-4",
-    studentId: "stu-3",
-    category: "SAKIT",
-    reason: "Demam tinggi, dijemput orang tua berobat",
-    destination: "Rumah Wali / RSUD",
-    exitAt: "2026-12-18T20:00:00+07:00",
-    expectedReturnAt: "2026-12-20T17:00:00+07:00",
-    actualReturnAt: null,
-    status: "SEDANG_DI_LUAR",
-    lateMinutes: 0,
-    approvedBy: "Ust. Arifin (Keamanan)",
-    checkedInBy: null,
-    punishmentDecision: null,
-    punishmentStatus: "TIDAK_ADA",
-  },
-  {
-    id: "prm-5",
-    studentId: "stu-4",
-    category: "ACARA",
-    reason: "Izin acara keluarga akhir pekan",
-    destination: "Surabaya",
-    exitAt: "2026-12-15T15:00:00+07:00",
-    expectedReturnAt: "2026-12-16T17:00:00+07:00",
-    actualReturnAt: "2026-12-16T18:45:00+07:00",
-    status: "KEMBALI_TERLAMBAT",
-    lateMinutes: 105,
-    approvedBy: "Ust. Arifin (Keamanan)",
-    checkedInBy: "Pak Dedi",
-    punishmentDecision: "Piket kebersihan masjid 3 hari & hafalan surat pendek",
-    punishmentStatus: "SELESAI",
-    notes: "Macet di perjalanan, orang tua sudah konfirmasi.",
-  },
-];
+const TOTAL_DUMMY_STUDENTS = 1000;
+
+function generateDataset() {
+  const students: Student[] = [];
+  const permissions: PermissionRecord[] = [];
+
+  for (let i = 0; i < TOTAL_DUMMY_STUDENTS; i += 1) {
+    const seq = i + 1;
+    const nis = `2026${String(seq).padStart(4, "0")}`;
+    const override = SEED_STUDENT_OVERRIDES[i];
+
+    const first = FIRST_NAMES[i % FIRST_NAMES.length];
+    const middle = MIDDLE_NAMES[(i * 3 + 1) % MIDDLE_NAMES.length];
+    const last = LAST_NAMES[(i * 7 + 2) % LAST_NAMES.length];
+    const name = override?.name ?? `${first} ${middle} ${last}`;
+    const className = override?.className ?? CLASS_NAMES[i % CLASS_NAMES.length];
+    const dormitory =
+      override?.dormitory ?? DORMITORIES[Math.floor(i / 25) % DORMITORIES.length];
+    const roomNum = ((i % 20) + 1).toString().padStart(2, "0");
+    const room = override?.room ?? `Kamar ${roomNum}`;
+    const guardianName =
+      override?.guardianName ??
+      `${GUARDIAN_PREFIXES[i % 2]} ${middle} ${last}`;
+    const guardianPhone = `62812${String(3450000 + seq).padStart(8, "0")}`;
+
+    // ~12.5% siswa dibuat melewati batas jam kembali sebagai contoh pantauan terlambat
+    const isOverdue = i % 8 === 0;
+    const lateMinutes = isOverdue ? (i % 3 === 0 ? 120 : i % 2 === 0 ? 45 : 30) : 0;
+
+    const totalPoints =
+      override?.totalPoints ??
+      (i % 29 === 0 ? 35 : i % 13 === 0 ? 20 : i % 7 === 0 ? 10 : 0);
+
+    const studentId = `stu-${seq}`;
+    students.push({
+      id: studentId,
+      nis,
+      name,
+      className,
+      dormitory,
+      room,
+      guardianName,
+      guardianPhone,
+      qrToken: `TBI4-${nis}`,
+      currentStatus: isOverdue ? "TERLAMBAT" : "IZIN_KELUAR",
+      totalPoints,
+    });
+
+    const expectedReturnAt = isOverdue
+      ? lateMinutes === 120
+        ? "2026-12-19T08:00:00+07:00"
+        : lateMinutes === 45
+          ? "2026-12-19T09:15:00+07:00"
+          : "2026-12-19T09:30:00+07:00"
+      : "2026-12-27T17:00:00+07:00";
+
+    permissions.push({
+      id: `prm-${seq}`,
+      studentId,
+      category: "ACARA",
+      reason: "Libur semester",
+      destination: DESTINATIONS[i % DESTINATIONS.length],
+      exitAt: "2026-12-18T14:00:00+07:00",
+      expectedReturnAt,
+      actualReturnAt: null,
+      status: "SEDANG_DI_LUAR",
+      lateMinutes,
+      approvedBy:
+        i % 3 === 0
+          ? "Ust. Arifin (Keamanan)"
+          : i % 3 === 1
+            ? "Pak Dedi"
+            : "Ust. Mahmud (Koordinator)",
+      checkedInBy: null,
+      punishmentDecision: null,
+      punishmentStatus: "TIDAK_ADA",
+    });
+  }
+
+  return { students, permissions };
+}
+
+const GENERATED = generateDataset();
+
+export const INITIAL_STUDENTS: Student[] = GENERATED.students;
+export const INITIAL_PERMISSIONS: PermissionRecord[] = GENERATED.permissions;
 
 export const INITIAL_VIOLATIONS: ViolationRecord[] = [
   {
@@ -376,7 +468,8 @@ export const INITIAL_MEDICAL_TREATMENTS: MedicalTreatmentRecord[] = [
     treatedAt: "2026-12-18T20:30:00+07:00",
     facility: "RSUD / IGD Terdekat",
     complaint: "Demam tinggi mendadak 39°C disertai menggigil",
-    treatment: "Cek darah, infus cairan & obat penurun panas (dirawat jalan di rumah wali)",
+    treatment:
+      "Cek darah, infus cairan & obat penurun panas (dirawat jalan di rumah wali)",
     companion: "Orang tua & Ust. Hasyim",
     followUp: "Kontrol ulang 2 hari lagi atau jika demam tidak turun.",
     recordedBy: "Ust. Salman (UKS)",

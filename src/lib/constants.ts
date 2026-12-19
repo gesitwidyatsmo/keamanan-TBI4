@@ -1,0 +1,1 @@
+export const REFERENCE_NOW_ISO = "2026-12-19T10:00:00+07:00";

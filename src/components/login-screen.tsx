@@ -1,37 +1,81 @@
 "use client";
 
 import { useState } from "react";
-import { HeartPulse, Lock, Shield, UserCheck } from "lucide-react";
+import { HeartPulse, Loader2, Lock, Shield, UserCheck } from "lucide-react";
 import type { AppUser } from "@/lib/types";
 import { RoleBadge } from "@/components/status-badge";
 
 interface LoginScreenProps {
   users: AppUser[];
+  syncMode?: "loading" | "database" | "fallback";
   onLogin: (user: AppUser) => void;
 }
 
-export function LoginScreen({ users, onLogin }: LoginScreenProps) {
+export function LoginScreen({
+  users,
+  syncMode = "loading",
+  onLogin,
+}: LoginScreenProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = username.trim().toLowerCase();
-    const found = users.find(
-      (u) =>
-        u.isActive &&
-        u.username.toLowerCase() === cleaned &&
-        u.password === password
-    );
-
-    if (!found) {
-      setError("Username atau password tidak sesuai (password demo: 123).");
-      return;
-    }
-
+    setSubmitting(true);
     setError("");
-    onLogin(found);
+
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = (await res.json()) as { user?: AppUser; error?: string };
+      if (!res.ok || !data.user) {
+        setError(data.error || "Username atau password tidak sesuai.");
+        return;
+      }
+      onLogin(data.user);
+    } catch {
+      const cleaned = username.trim().toLowerCase();
+      const found = users.find(
+        (u) =>
+          u.isActive &&
+          u.username.toLowerCase() === cleaned &&
+          u.password === password
+      );
+      if (!found) {
+        setError("Username atau password tidak sesuai (password demo: 123).");
+        return;
+      }
+      onLogin(found);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickLogin = async (user: AppUser) => {
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quickLoginUserId: user.id }),
+      });
+      const data = (await res.json()) as { user?: AppUser };
+      if (res.ok && data.user) {
+        onLogin(data.user);
+        return;
+      }
+    } catch {
+      // Fallback to local user object if offline
+    } finally {
+      setSubmitting(false);
+    }
+    onLogin(user);
   };
 
   return (
@@ -42,7 +86,7 @@ export function LoginScreen({ users, onLogin }: LoginScreenProps) {
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-xs">
               <Shield className="h-6 w-6" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <h1 className="text-lg font-bold tracking-tight text-slate-900">
                 Keamanan & Kesehatan TBI4
               </h1>
@@ -50,6 +94,25 @@ export function LoginScreen({ users, onLogin }: LoginScreenProps) {
                 Masuk sesuai tugas (Keamanan, Kesehatan, Pembina, atau kombinasi)
               </p>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                syncMode === "database"
+                  ? "bg-emerald-500"
+                  : syncMode === "fallback"
+                    ? "bg-amber-500"
+                    : "bg-slate-400 animate-pulse"
+              }`}
+            />
+            <span>
+              {syncMode === "database"
+                ? "Terhubung ke Database MySQL (Sinkron Multi-Petugas aktif)"
+                : syncMode === "fallback"
+                  ? "Mode Demo Lokal (Database belum terhubung)"
+                  : "Menghubungkan ke Database..."}
+            </span>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -89,9 +152,14 @@ export function LoginScreen({ users, onLogin }: LoginScreenProps) {
 
             <button
               type="submit"
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 text-sm font-bold text-white shadow-sm hover:bg-teal-800 active:bg-teal-900"
+              disabled={submitting}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 text-sm font-bold text-white shadow-sm hover:bg-teal-800 active:bg-teal-900 disabled:opacity-60"
             >
-              <Lock className="h-4 w-4" />
+              {submitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Lock className="h-4 w-4" />
+              )}
               Masuk Sistem
             </button>
           </form>
@@ -104,7 +172,8 @@ export function LoginScreen({ users, onLogin }: LoginScreenProps) {
           </div>
           <p className="text-xs text-slate-500">
             Ketuk salah satu akun di bawah untuk mencoba akses 1 role, 2 role,
-            atau ketiganya sekaligus (password default: <code className="font-mono font-semibold">123</code>).
+            atau ketiganya sekaligus (password default:{" "}
+            <code className="font-mono font-semibold">123</code>).
           </p>
 
           <div className="space-y-2">
@@ -114,8 +183,9 @@ export function LoginScreen({ users, onLogin }: LoginScreenProps) {
                 <button
                   key={user.id}
                   type="button"
-                  onClick={() => onLogin(user)}
-                  className="flex w-full flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-teal-500 hover:bg-teal-50/40"
+                  disabled={submitting}
+                  onClick={() => void handleQuickLogin(user)}
+                  className="flex w-full flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-teal-500 hover:bg-teal-50/40 disabled:opacity-60"
                 >
                   <div className="w-full min-w-0">
                     <p className="truncate text-sm font-bold text-slate-900">

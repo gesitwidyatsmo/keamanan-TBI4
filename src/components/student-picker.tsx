@@ -147,25 +147,32 @@ export function StudentPicker({
                   Siswa tidak ditemukan. Coba kata kunci lain.
                 </p>
               ) : (
-                filtered.map((student) => (
-                  <button
-                    key={student.id}
-                    type="button"
-                    onClick={() => onSelect(student.id)}
-                    className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 min-h-[48px]"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {student.name}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        NIS <span className="font-mono">{student.nis}</span> •{" "}
-                        {student.className} • {student.dormitory}
-                      </p>
-                    </div>
-                    <Check className="h-4 w-4 shrink-0 text-slate-300" />
-                  </button>
-                ))
+                <>
+                  {filtered.slice(0, 60).map((student) => (
+                    <button
+                      key={student.id}
+                      type="button"
+                      onClick={() => onSelect(student.id)}
+                      className="flex w-full items-center justify-between px-3 py-2.5 text-left hover:bg-slate-50 active:bg-slate-100 min-h-[48px]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {student.name}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          NIS <span className="font-mono">{student.nis}</span> •{" "}
+                          {student.className} • {student.dormitory}
+                        </p>
+                      </div>
+                      <Check className="h-4 w-4 shrink-0 text-slate-300" />
+                    </button>
+                  ))}
+                  {filtered.length > 60 && (
+                    <p className="bg-slate-50 px-3 py-2 text-center text-[11px] text-slate-500">
+                      Menampilkan 60 dari {filtered.length.toLocaleString("id-ID")} santri. Ketik nama/NIS untuk menyaring.
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>

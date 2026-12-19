@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
   ArrowRightLeft,
@@ -22,6 +22,7 @@ import type {
   ViolationRecord,
 } from "@/lib/types";
 import { formatDateTimeWIB } from "@/lib/format";
+import { useOverlayClose } from "@/lib/use-overlay-close";
 import {
   CategoryBadge,
   RoleBadge,
@@ -430,18 +431,12 @@ function UserRoleModal({
   const [name, setName] = useState(user?.name ?? "");
   const [username, setUsername] = useState(user?.username ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "628");
-  const [password, setPassword] = useState(user?.password ?? "123");
+  const [password, setPassword] = useState(user ? "" : "123");
   const [roles, setRoles] = useState<AppRole[]>(
     user?.roles ?? ["PEMBINA"]
   );
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  useOverlayClose(true, onClose);
 
   const toggleRole = (role: AppRole) => {
     setRoles((prev) =>
@@ -457,7 +452,7 @@ function UserRoleModal({
       name: name.trim(),
       username: username.trim().toLowerCase(),
       phone: phone.trim(),
-      password: password || "123",
+      password: user ? password : password || "123",
       roles,
     });
   };
@@ -544,9 +539,10 @@ function UserRoleModal({
               </label>
               <input
                 type="text"
-                required
+                required={!user}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                placeholder={user ? "Kosongkan jika tidak diubah" : "123"}
                 className="h-11 w-full min-w-0 rounded-xl border border-slate-300 px-3 font-mono text-sm"
               />
             </div>
