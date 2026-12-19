@@ -1,0 +1,145 @@
+"use client";
+
+import { useState } from "react";
+import { HeartPulse, Lock, Shield, UserCheck } from "lucide-react";
+import type { AppUser } from "@/lib/types";
+import { RoleBadge } from "@/components/status-badge";
+
+interface LoginScreenProps {
+  users: AppUser[];
+  onLogin: (user: AppUser) => void;
+}
+
+export function LoginScreen({ users, onLogin }: LoginScreenProps) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = username.trim().toLowerCase();
+    const found = users.find(
+      (u) =>
+        u.isActive &&
+        u.username.toLowerCase() === cleaned &&
+        u.password === password
+    );
+
+    if (!found) {
+      setError("Username atau password tidak sesuai (password demo: 123).");
+      return;
+    }
+
+    setError("");
+    onLogin(found);
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-teal-50/40 to-sky-50/60 px-4 py-8">
+      <div className="w-full max-w-md space-y-5">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-xs">
+              <Shield className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                Keamanan & Kesehatan TBI4
+              </h1>
+              <p className="text-xs text-slate-500">
+                Masuk sesuai tugas (Keamanan, Kesehatan, Pembina, atau kombinasi)
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Username
+              </label>
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="keamanan / kesehatan / pembina"
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password demo: 123"
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+              />
+            </div>
+
+            {error && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-teal-700 text-sm font-bold text-white shadow-sm hover:bg-teal-800 active:bg-teal-900"
+            >
+              <Lock className="h-4 w-4" />
+              Masuk Sistem
+            </button>
+          </form>
+        </div>
+
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+            <UserCheck className="h-4 w-4 text-teal-700" />
+            <span>Masuk Cepat Akun Demo (Uji Multi-Role)</span>
+          </div>
+          <p className="text-xs text-slate-500">
+            Ketuk salah satu akun di bawah untuk mencoba akses 1 role, 2 role,
+            atau ketiganya sekaligus (password default: <code className="font-mono font-semibold">123</code>).
+          </p>
+
+          <div className="space-y-2">
+            {users
+              .filter((u) => u.isActive)
+              .map((user) => (
+                <button
+                  key={user.id}
+                  type="button"
+                  onClick={() => onLogin(user)}
+                  className="flex w-full flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-teal-500 hover:bg-teal-50/40"
+                >
+                  <div className="w-full min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900">
+                      {user.name}
+                    </p>
+                    <p className="truncate font-mono text-[11px] text-slate-500">
+                      @{user.username} • {user.phone}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {user.roles.map((r) => (
+                      <RoleBadge key={r} role={r} />
+                    ))}
+                  </div>
+                </button>
+              ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-center gap-2 text-[11px] text-slate-400">
+          <HeartPulse className="h-3.5 w-3.5" />
+          <span>Keamanan • Kesehatan (UKS & Berobat) • Pantauan Pembina</span>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,205 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  KEAMANAN
+  KESEHATAN
+  PEMBINA
+}
+
+enum StudentPresenceStatus {
+  DI_PONDOK
+  IZIN_KELUAR
+  TERLAMBAT
+}
+
+enum PermissionCategory {
+  SAKIT
+  ACARA
+  LAINNYA
+}
+
+enum PermissionStatus {
+  MENUNGGU_PERSETUJUAN
+  SEDANG_DI_LUAR
+  KEMBALI_TEPAT_WAKTU
+  KEMBALI_TERLAMBAT
+  DITOLAK
+}
+
+enum PunishmentStatus {
+  TIDAK_ADA
+  BELUM_DIJALANKAN
+  SEDANG_BERJALAN
+  SELESAI
+}
+
+enum ViolationSeverity {
+  RINGAN
+  SEDANG
+  BERAT
+}
+
+enum UksStatus {
+  SEDANG_SAKIT
+  SEMBUH
+  DIRUJUK
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  username     String   @unique
+  phone        String?
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  roles                UserRoleAssignment[]
+  approvedPermissions  Permission[]         @relation("PermissionApprovedBy")
+  checkedInPermissions Permission[]         @relation("PermissionCheckedInBy")
+  recordedViolations   Violation[]          @relation("ViolationRecordedBy")
+  recordedUksVisits    UksVisit[]           @relation("UksRecordedBy")
+  recordedTreatments   MedicalTreatment[]   @relation("TreatmentRecordedBy")
+}
+
+model UserRoleAssignment {
+  id        String   @id @default(cuid())
+  userId    String
+  role      UserRole
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@index([role])
+}
+
+model Student {
+  id            String                @id @default(cuid())
+  nis           String                @unique
+  name          String
+  className     String
+  dormitory     String
+  room          String
+  guardianName  String
+  guardianPhone String
+  qrToken       String                @unique
+  currentStatus StudentPresenceStatus @default(DI_PONDOK)
+  totalPoints   Int                   @default(0)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  permissions       Permission[]
+  violations        Violation[]
+  uksVisits         UksVisit[]
+  medicalTreatments MedicalTreatment[]
+
+  @@index([name])
+  @@index([dormitory, className])
+}
+
+model Permission {
+  id                 String             @id @default(cuid())
+  studentId          String
+  category           PermissionCategory
+  reason             String             @db.Text
+  destination        String
+  exitAt             DateTime           @default(now())
+  expectedReturnAt   DateTime
+  actualReturnAt     DateTime?
+  status             PermissionStatus   @default(SEDANG_DI_LUAR)
+  lateMinutes        Int                @default(0)
+  punishmentDecision String?            @db.Text
+  punishmentStatus   PunishmentStatus   @default(TIDAK_ADA)
+  notes              String?            @db.Text
+  approvedById       String?
+  checkedInById      String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  student     Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  approvedBy  User?   @relation("PermissionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  checkedInBy User?   @relation("PermissionCheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, status])
+  @@index([expectedReturnAt])
+}
+
+model Violation {
+  id             String            @id @default(cuid())
+  studentId      String
+  title          String
+  severity       ViolationSeverity
+  points         Int
+  occurredAt     DateTime          @default(now())
+  location       String
+  description    String            @db.Text
+  sanction       String            @db.Text
+  sanctionStatus PunishmentStatus  @default(BELUM_DIJALANKAN)
+  photoUrl       String?           @db.Text
+  photoPublicId  String?
+  recordedById   String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recordedBy User?   @relation("ViolationRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, occurredAt])
+  @@index([sanctionStatus])
+}
+
+model UksVisit {
+  id           String    @id @default(cuid())
+  studentId    String
+  enteredAt    DateTime  @default(now())
+  exitedAt     DateTime?
+  illnessNote  String    @db.Text
+  status       UksStatus @default(SEDANG_SAKIT)
+  notes        String?   @db.Text
+  recordedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recordedBy User?   @relation("UksRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, enteredAt])
+  @@index([status])
+}
+
+model MedicalTreatment {
+  id           String   @id @default(cuid())
+  studentId    String
+  treatedAt    DateTime @default(now())
+  facility     String
+  complaint    String   @db.Text
+  treatment    String   @db.Text
+  companion    String?
+  followUp     String?  @db.Text
+  recordedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  recordedBy User?   @relation("TreatmentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, treatedAt])
+}
+
+model PunishmentTemplate {
+  id          String   @id @default(cuid())
+  title       String
+  description String?  @db.Text
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Keamanan TBI4 - Monitoring Pondok & Sekolah",
+  "short_name": "Keamanan TBI4",
+  "description": "Aplikasi monitoring perizinan keluar-masuk, keterlambatan, dan catatan pelanggaran siswa berbasis mobile-first.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "orientation": "portrait"
+}

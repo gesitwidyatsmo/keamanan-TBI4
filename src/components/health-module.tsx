@@ -1,0 +1,775 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  CheckCircle2,
+  Hospital,
+  Plus,
+  Search,
+  Stethoscope,
+  X,
+} from "lucide-react";
+import type {
+  MedicalTreatmentRecord,
+  Student,
+  UksStatus,
+  UksVisitRecord,
+} from "@/lib/types";
+import {
+  formatDateTimeWIB,
+  fromWibDateTimeInput,
+  toWibDateTimeInput,
+} from "@/lib/format";
+import { UksStatusBadge } from "@/components/status-badge";
+import { StudentPicker } from "@/components/student-picker";
+
+interface HealthModuleProps {
+  students: Student[];
+  uksVisits: UksVisitRecord[];
+  medicalTreatments: MedicalTreatmentRecord[];
+  canEdit: boolean;
+  referenceNowIso: string;
+  onSelectStudent: (studentId: string) => void;
+  onCreateUksVisit: (data: {
+    studentId: string;
+    enteredAt: string;
+    exitedAt: string | null;
+    illnessNote: string;
+    status: UksStatus;
+    notes: string;
+  }) => void;
+  onUpdateUksStatus: (visitId: string, status: UksStatus) => void;
+  onCreateMedicalTreatment: (data: {
+    studentId: string;
+    treatedAt: string;
+    facility: string;
+    complaint: string;
+    treatment: string;
+    companion: string;
+    followUp: string;
+  }) => void;
+}
+
+export function HealthModule({
+  students,
+  uksVisits,
+  medicalTreatments,
+  canEdit,
+  referenceNowIso,
+  onSelectStudent,
+  onCreateUksVisit,
+  onUpdateUksStatus,
+  onCreateMedicalTreatment,
+}: HealthModuleProps) {
+  const [subTab, setSubTab] = useState<"UKS" | "BEROBAT">("UKS");
+  const [search, setSearch] = useState("");
+  const [uksSheetOpen, setUksSheetOpen] = useState(false);
+  const [medSheetOpen, setMedSheetOpen] = useState(false);
+
+  const studentMap = useMemo(() => {
+    const map = new Map<string, Student>();
+    students.forEach((s) => map.set(s.id, s));
+    return map;
+  }, [students]);
+
+  const sickTodayList = useMemo(
+    () =>
+      uksVisits
+        .filter((v) => v.status === "SEDANG_SAKIT")
+        .sort(
+          (a, b) =>
+            new Date(b.enteredAt).getTime() - new Date(a.enteredAt).getTime()
+        ),
+    [uksVisits]
+  );
+
+  const filteredUks = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...uksVisits]
+      .filter((v) => {
+        if (!q) return true;
+        const stu = studentMap.get(v.studentId);
+        return (
+          stu?.name.toLowerCase().includes(q) ||
+          stu?.className.toLowerCase().includes(q) ||
+          v.illnessNote.toLowerCase().includes(q)
+        );
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.enteredAt).getTime() - new Date(a.enteredAt).getTime()
+      );
+  }, [uksVisits, search, studentMap]);
+
+  const filteredTreatments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...medicalTreatments]
+      .filter((m) => {
+        if (!q) return true;
+        const stu = studentMap.get(m.studentId);
+        return (
+          stu?.name.toLowerCase().includes(q) ||
+          m.facility.toLowerCase().includes(q) ||
+          m.complaint.toLowerCase().includes(q) ||
+          m.treatment.toLowerCase().includes(q)
+        );
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.treatedAt).getTime() - new Date(a.treatedAt).getTime()
+      );
+  }, [medicalTreatments, search, studentMap]);
+
+  return (
+    <div className="space-y-4">
+      {/* Sub-navigation UKS vs Berobat */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab("UKS")}
+            className={`flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-bold transition-colors ${
+              subTab === "UKS"
+                ? "bg-sky-700 text-white"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Activity className="h-4 w-4 shrink-0" />
+            UKS ({sickTodayList.length} Sakit)
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("BEROBAT")}
+            className={`flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs font-bold transition-colors ${
+              subTab === "BEROBAT"
+                ? "bg-sky-700 text-white"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <Stethoscope className="h-4 w-4 shrink-0" />
+            Berobat & Riwayat ({medicalTreatments.length})
+          </button>
+        </div>
+
+        {canEdit && (
+          <div className="flex shrink-0 gap-2">
+            {subTab === "UKS" ? (
+              <button
+                type="button"
+                onClick={() => setUksSheetOpen(true)}
+                className="flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-sky-700 px-3.5 text-xs font-bold text-white hover:bg-sky-800 md:w-auto"
+              >
+                <Plus className="h-4 w-4 shrink-0" />
+                Catat Santri Masuk UKS
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setMedSheetOpen(true)}
+                className="flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-sky-700 px-3.5 text-xs font-bold text-white hover:bg-sky-800 md:w-auto"
+              >
+                <Plus className="h-4 w-4 shrink-0" />
+                Catat Berobat
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Highlight: Yang Sedang Sakit Hari Ini */}
+      <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Activity className="h-4 w-4 shrink-0 text-rose-600" />
+            <h2 className="text-sm font-bold text-rose-900">
+              Yang Sedang Sakit Hari Ini (UKS)
+            </h2>
+          </div>
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-rose-600 px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+            {sickTodayList.length} santri
+          </span>
+        </div>
+
+        {sickTodayList.length === 0 ? (
+          <p className="text-xs text-rose-800/80">
+            Tidak ada santri yang sedang dirawat di UKS saat ini.
+          </p>
+        ) : (
+          <div className="grid gap-2.5 md:grid-cols-2">
+            {sickTodayList.map((visit) => {
+              const stu = studentMap.get(visit.studentId);
+              if (!stu) return null;
+              return (
+                <div
+                  key={visit.id}
+                  className="min-w-0 rounded-xl border border-rose-200 bg-white p-3 space-y-2"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectStudent(stu.id)}
+                        className="block w-full truncate text-left text-sm font-bold text-slate-900 hover:text-sky-700 hover:underline"
+                      >
+                        {stu.name}
+                      </button>
+                      <p className="text-xs text-slate-500">
+                        {stu.room} / {stu.className} • {stu.dormitory}
+                      </p>
+                    </div>
+                    <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold text-rose-700">
+                      Masuk {formatDateTimeWIB(visit.enteredAt)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700">
+                    <span className="font-semibold">Keterangan sakit:</span>{" "}
+                    {visit.illnessNote}
+                  </p>
+                  {canEdit && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateUksStatus(visit.id, "SEMBUH")}
+                        className="min-h-[36px] flex-1 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Keluar UKS (Sembuh)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateUksStatus(visit.id, "DIRUJUK")}
+                        className="min-h-[36px] shrink-0 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        Rujuk Berobat
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Search bar */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={
+            subTab === "UKS"
+              ? "Cari nama santri, kelas, atau keluhan UKS..."
+              : "Cari nama santri, klinik/RS, atau riwayat sakit..."
+          }
+          className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-sm focus:border-sky-600 focus:outline-none"
+        />
+      </div>
+
+      {/* Subtab Content */}
+      {subTab === "UKS" ? (
+        <div className="space-y-3">
+          {filteredUks.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+              Belum ada data kunjungan UKS yang sesuai pencarian.
+            </div>
+          ) : (
+            filteredUks.map((visit) => {
+              const stu = studentMap.get(visit.studentId);
+              if (!stu) return null;
+              return (
+                <div
+                  key={visit.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectStudent(stu.id)}
+                        className="block w-full truncate text-left text-sm font-bold text-sky-800 hover:underline"
+                      >
+                        {stu.name}
+                      </button>
+                      <p className="truncate text-xs text-slate-500">
+                        {stu.room} / {stu.className} • {stu.dormitory}
+                      </p>
+                    </div>
+                    <UksStatusBadge status={visit.status} />
+                  </div>
+
+                  <p className="text-xs text-slate-700">
+                    <span className="font-semibold">Keterangan Sakit:</span>{" "}
+                    {visit.illnessNote}
+                  </p>
+                  {visit.notes && (
+                    <p className="text-xs text-slate-500">{visit.notes}</p>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                    <div className="font-mono">
+                      Masuk: {formatDateTimeWIB(visit.enteredAt)}
+                      {visit.exitedAt
+                        ? ` • Keluar: ${formatDateTimeWIB(visit.exitedAt)}`
+                        : " • Masih di UKS"}
+                    </div>
+                    {canEdit && visit.status === "SEDANG_SAKIT" && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateUksStatus(visit.id, "SEMBUH")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20 hover:bg-emerald-100"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Tandai Keluar / Sembuh
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredTreatments.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+              Belum ada catatan berobat / riwayat sakit yang sesuai pencarian.
+            </div>
+          ) : (
+            filteredTreatments.map((med) => {
+              const stu = studentMap.get(med.studentId);
+              if (!stu) return null;
+              return (
+                <div
+                  key={med.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onSelectStudent(stu.id)}
+                        className="block w-full truncate text-left text-sm font-bold text-sky-800 hover:underline"
+                      >
+                        {stu.name}
+                      </button>
+                      <p className="truncate text-xs text-slate-500">
+                        {stu.room} / {stu.className} • {stu.dormitory}
+                      </p>
+                    </div>
+                    <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 ring-1 ring-inset ring-sky-600/20">
+                      <Hospital className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{med.facility}</span>
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 p-3 text-xs space-y-1">
+                    <p className="text-slate-700">
+                      <span className="font-semibold">Keluhan / Diagnosis:</span>{" "}
+                      {med.complaint}
+                    </p>
+                    <p className="text-slate-700">
+                      <span className="font-semibold">Penanganan / Obat:</span>{" "}
+                      {med.treatment}
+                    </p>
+                    {med.followUp && (
+                      <p className="text-slate-600">
+                        <span className="font-semibold">Tindak Lanjut:</span>{" "}
+                        {med.followUp}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span className="font-mono">
+                      {formatDateTimeWIB(med.treatedAt)}
+                    </span>
+                    <span>Pendamping: {med.companion}</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* Modal Input UKS */}
+      {uksSheetOpen && (
+        <NewUksSheet
+          students={students}
+          referenceNowIso={referenceNowIso}
+          onClose={() => setUksSheetOpen(false)}
+          onSubmit={onCreateUksVisit}
+        />
+      )}
+
+      {/* Modal Input Berobat */}
+      {medSheetOpen && (
+        <NewTreatmentSheet
+          students={students}
+          referenceNowIso={referenceNowIso}
+          onClose={() => setMedSheetOpen(false)}
+          onSubmit={onCreateMedicalTreatment}
+        />
+      )}
+    </div>
+  );
+}
+
+function NewUksSheet({
+  students,
+  referenceNowIso,
+  onClose,
+  onSubmit,
+}: {
+  students: Student[];
+  referenceNowIso: string;
+  onClose: () => void;
+  onSubmit: HealthModuleProps["onCreateUksVisit"];
+}) {
+  const [studentId, setStudentId] = useState("");
+  const [enteredLocal, setEnteredLocal] = useState(
+    toWibDateTimeInput(referenceNowIso)
+  );
+  const [exitedLocal, setExitedLocal] = useState("");
+  const [status, setStatus] = useState<UksStatus>("SEDANG_SAKIT");
+  const [illnessNote, setIllnessNote] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studentId || !illnessNote.trim()) return;
+    onSubmit({
+      studentId,
+      enteredAt: fromWibDateTimeInput(enteredLocal),
+      exitedAt: exitedLocal ? fromWibDateTimeInput(exitedLocal) : null,
+      illnessNote: illnessNote.trim(),
+      status,
+      notes: notes.trim(),
+    });
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px] md:items-center"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl md:max-w-lg md:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex justify-center pt-2.5 pb-1 md:hidden">
+          <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+        </div>
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 md:px-6">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Catat Santri Masuk UKS
+            </h2>
+            <p className="text-xs text-slate-500">
+              Otomatis tampil di daftar yang sedang sakit hari ini
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto px-4 py-4 space-y-4 md:px-6"
+        >
+          <StudentPicker
+            students={students}
+            selectedStudentId={studentId}
+            onSelect={setStudentId}
+            label="Nama Santri (Kamar / Kelas otomatis)"
+          />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Tgl Masuk UKS
+              </label>
+              <input
+                type="datetime-local"
+                required
+                value={enteredLocal}
+                onChange={(e) => setEnteredLocal(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Tgl Keluar (Opsional)
+              </label>
+              <input
+                type="datetime-local"
+                value={exitedLocal}
+                onChange={(e) => setExitedLocal(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Status Saat Ini
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: "SEDANG_SAKIT", label: "Sedang Sakit" },
+                  { value: "SEMBUH", label: "Sembuh" },
+                  { value: "DIRUJUK", label: "Dirujuk" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setStatus(opt.value)}
+                  className={`min-h-[42px] rounded-xl border px-2 text-xs font-semibold ${
+                    status === opt.value
+                      ? "border-sky-700 bg-sky-50 text-sky-900"
+                      : "border-slate-200 bg-white text-slate-700"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Keterangan Sakit
+            </label>
+            <textarea
+              rows={2}
+              required
+              value={illnessNote}
+              onChange={(e) => setIllnessNote(e.target.value)}
+              placeholder="Contoh: Demam 38°C, pusing, atau nyeri lambung..."
+              className="w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-sky-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Tindakan Awal / Obat (Opsional)
+            </label>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Contoh: Diberi paracetamol & istirahat di ruang UKS"
+              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={!studentId}
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-sky-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Simpan Data UKS
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function NewTreatmentSheet({
+  students,
+  referenceNowIso,
+  onClose,
+  onSubmit,
+}: {
+  students: Student[];
+  referenceNowIso: string;
+  onClose: () => void;
+  onSubmit: HealthModuleProps["onCreateMedicalTreatment"];
+}) {
+  const [studentId, setStudentId] = useState("");
+  const [treatedLocal, setTreatedLocal] = useState(
+    toWibDateTimeInput(referenceNowIso)
+  );
+  const [facility, setFacility] = useState("Klinik Pratama Medika");
+  const [complaint, setComplaint] = useState("");
+  const [treatment, setTreatment] = useState("");
+  const [companion, setCompanion] = useState("Petugas UKS / Keamanan");
+  const [followUp, setFollowUp] = useState("");
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studentId || !complaint.trim() || !treatment.trim()) return;
+    onSubmit({
+      studentId,
+      treatedAt: fromWibDateTimeInput(treatedLocal),
+      facility: facility.trim() || "Klinik / Puskesmas",
+      complaint: complaint.trim(),
+      treatment: treatment.trim(),
+      companion: companion.trim() || "Petugas UKS",
+      followUp: followUp.trim(),
+    });
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px] md:items-center"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92vh] w-full flex-col rounded-t-3xl bg-white shadow-2xl md:max-w-lg md:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex justify-center pt-2.5 pb-1 md:hidden">
+          <div className="h-1.5 w-12 rounded-full bg-slate-300" />
+        </div>
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5 md:px-6">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Catat Berobat & Riwayat Sakit
+            </h2>
+            <p className="text-xs text-slate-500">
+              Tersimpan ke riwayat kesehatan santri
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto px-4 py-4 space-y-4 md:px-6"
+        >
+          <StudentPicker
+            students={students}
+            selectedStudentId={studentId}
+            onSelect={setStudentId}
+            label="Nama Santri"
+          />
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Tanggal & Jam Berobat
+              </label>
+              <input
+                type="datetime-local"
+                required
+                value={treatedLocal}
+                onChange={(e) => setTreatedLocal(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Fasilitas Kesehatan
+              </label>
+              <input
+                type="text"
+                required
+                value={facility}
+                onChange={(e) => setFacility(e.target.value)}
+                placeholder="Klinik / Puskesmas / RSUD"
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Keluhan / Diagnosis
+            </label>
+            <textarea
+              rows={2}
+              required
+              value={complaint}
+              onChange={(e) => setComplaint(e.target.value)}
+              placeholder="Contoh: Demam 3 hari, pemeriksaan dokter..."
+              className="w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-sky-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Obat / Tindakan Medis
+            </label>
+            <textarea
+              rows={2}
+              required
+              value={treatment}
+              onChange={(e) => setTreatment(e.target.value)}
+              placeholder="Contoh: Antibiotik 3x1, istirahat total 2 hari"
+              className="w-full rounded-xl border border-slate-300 p-3 text-sm focus:border-sky-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Pendamping
+              </label>
+              <input
+                type="text"
+                value={companion}
+                onChange={(e) => setCompanion(e.target.value)}
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Tindak Lanjut (Opsional)
+              </label>
+              <input
+                type="text"
+                value={followUp}
+                onChange={(e) => setFollowUp(e.target.value)}
+                placeholder="Kontrol ulang, pantau makan..."
+                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={!studentId}
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-sky-700 px-4 text-sm font-bold text-white shadow-sm hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Simpan Riwayat Berobat
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
