@@ -15,7 +15,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Shield,
   ShieldAlert,
   SlidersHorizontal,
   UserCheck,
@@ -82,6 +81,7 @@ import {
   NewViolationSheet,
 } from "@/components/action-sheets";
 import { LoginScreen } from "@/components/login-screen";
+import { BrandLogo } from "@/components/brand-logo";
 import { HealthModule } from "@/components/health-module";
 import { AdvisorModule } from "@/components/advisor-module";
 
@@ -763,9 +763,7 @@ export function SecurityApp() {
   if (!sessionChecked) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 text-slate-600">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-sm">
-          <Shield className="h-6 w-6" />
-        </div>
+        <BrandLogo size={56} className="h-14 w-14 drop-shadow-xs" />
         <div className="flex items-center gap-2 text-xs font-semibold">
           <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
           <span>Memeriksa sesi petugas...</span>
@@ -1664,9 +1662,7 @@ export function SecurityApp() {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:flex lg:w-64 lg:flex-col lg:border-r lg:border-slate-200 lg:bg-white">
         <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-xs">
-            <Shield className="h-5 w-5" />
-          </div>
+          <BrandLogo size={44} className="h-11 w-11" />
           <div>
             <p className="text-sm font-bold tracking-tight text-slate-900">
               Keamanan & UKS
@@ -1763,9 +1759,7 @@ export function SecurityApp() {
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 md:px-6 md:py-3">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white lg:hidden">
-                <Shield className="h-4 w-4" />
-              </div>
+              <BrandLogo size={40} className="h-10 w-10 lg:hidden" />
               <div className="min-w-0 flex-1">
                 <h1 className="truncate text-base font-bold leading-tight text-slate-900">
                   {pageTitleMap[activeTab]}

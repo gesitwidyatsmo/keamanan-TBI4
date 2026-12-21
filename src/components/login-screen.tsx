@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { BedDouble, HeartPulse, Loader2, Lock, Shield, UserCheck } from "lucide-react";
+import { BedDouble, HeartPulse, Loader2, Lock, UserCheck } from "lucide-react";
 import type { AppUser } from "@/lib/types";
 import { formatAdvisorRoomLabel } from "@/lib/advisor-scope";
+import { BrandLogo } from "@/components/brand-logo";
 import { RoleBadge } from "@/components/status-badge";
 
 interface LoginScreenProps {
@@ -88,9 +89,7 @@ export function LoginScreen({
       <div className="w-full max-w-md space-y-5">
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-teal-700 text-white shadow-xs">
-              <Shield className="h-6 w-6" />
-            </div>
+            <BrandLogo size={56} className="h-14 w-14 drop-shadow-xs" />
             <div className="min-w-0 flex-1">
               <h1 className="text-lg font-bold tracking-tight text-slate-900">
                 Keamanan & Kesehatan TBI4
