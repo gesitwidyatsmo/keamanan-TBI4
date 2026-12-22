@@ -50,15 +50,9 @@ import {
   swalConfirmAsync,
   swalError,
 } from "@/lib/sweetalert";
+import type { AdminSubTab } from "@/lib/tab-persistence";
 
-export type AdminSubTab =
-  | "santri"
-  | "users"
-  | "kelas_kamar"
-  | "pelanggaran"
-  | "lokasi"
-  | "hukuman"
-  | "faskes";
+export type { AdminSubTab };
 
 export type MasterEntityPayload =
   | {
@@ -173,6 +167,8 @@ interface AdminModuleProps {
     id: string;
     label: string;
   }) => Promise<boolean>;
+  subTab?: AdminSubTab;
+  onSubTabChange?: (tab: AdminSubTab) => void;
 }
 
 const ASSIGNABLE_ROLES: { value: AppRole; label: string; desc: string }[] = [
@@ -233,8 +229,12 @@ export function AdminModule({
   onSaveMaster,
   onToggleMasterActive,
   onDeleteMaster,
+  subTab: controlledSubTab,
+  onSubTabChange,
 }: AdminModuleProps) {
-  const [subTab, setSubTab] = useState<AdminSubTab>("santri");
+  const [localSubTab, setLocalSubTab] = useState<AdminSubTab>("santri");
+  const subTab = controlledSubTab ?? localSubTab;
+  const setSubTab = onSubTabChange ?? setLocalSubTab;
 
   // Student management states
   const [studentSearch, setStudentSearch] = useState("");

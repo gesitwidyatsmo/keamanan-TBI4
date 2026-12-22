@@ -44,6 +44,8 @@ interface HealthModuleProps {
   users?: AppUser[];
   canEdit: boolean;
   referenceNowIso: string;
+  subTab?: "UKS" | "BEROBAT";
+  onSubTabChange?: (tab: "UKS" | "BEROBAT") => void;
   viewMode?: ViewMode;
   onViewModeChange?: (mode: ViewMode) => void;
   onSelectStudent: (studentId: string) => void;
@@ -79,6 +81,8 @@ export function HealthModule({
   users = [],
   canEdit,
   referenceNowIso,
+  subTab: controlledSubTab,
+  onSubTabChange,
   viewMode: controlledViewMode,
   onViewModeChange,
   onSelectStudent,
@@ -87,7 +91,9 @@ export function HealthModule({
   onBulkUpdateUksStatus,
   onCreateMedicalTreatment,
 }: HealthModuleProps) {
-  const [subTab, setSubTab] = useState<"UKS" | "BEROBAT">("UKS");
+  const [localSubTab, setLocalSubTab] = useState<"UKS" | "BEROBAT">("UKS");
+  const subTab = controlledSubTab ?? localSubTab;
+  const setSubTab = onSubTabChange ?? setLocalSubTab;
   const [search, setSearch] = useState("");
   const [facilityFilter, setFacilityFilter] = useState("SEMUA");
   const [localViewMode, setLocalViewMode] = useState<ViewMode>("card");

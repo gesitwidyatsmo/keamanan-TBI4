@@ -116,15 +116,15 @@ import { LoginScreen } from "@/components/login-screen";
 import { BrandLogo } from "@/components/brand-logo";
 import { HealthModule } from "@/components/health-module";
 import { AdvisorModule } from "@/components/advisor-module";
-
-type TabId =
-  | "beranda"
-  | "izin"
-  | "pelanggaran"
-  | "kesehatan"
-  | "pembina"
-  | "siswa"
-  | "admin";
+import {
+  clearPersistedNavigation,
+  readPersistedNavigation,
+  resolveAllowedTab,
+  writePersistedNavigation,
+  type AdminSubTab,
+  type AppTabId as TabId,
+  type HealthSubTab,
+} from "@/lib/tab-persistence";
 
 type PermSortId = "TERLAMBAT" | "NAMA_ASC" | "KAMAR_ASC" | "TERBARU";
 type VioSortId = "TERBARU" | "POIN_DESC" | "NAMA_ASC" | "KAMAR_ASC";
@@ -180,7 +180,15 @@ export function SecurityApp() {
   const [nowMs, setNowMs] = useState<number | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
 
-  const [activeTab, setActiveTab] = useState<TabId>("beranda");
+  const [rawActiveTab, setRawActiveTab] = useState<TabId>("beranda");
+  const [adminSubTab, setAdminSubTab] = useState<AdminSubTab>("santri");
+  const [healthSubTab, setHealthSubTab] = useState<HealthSubTab>("UKS");
+  const activeTab = useMemo(
+    () =>
+      currentUser ? resolveAllowedTab(rawActiveTab, currentUser) : rawActiveTab,
+    [rawActiveTab, currentUser]
+  );
+  const setActiveTab = setRawActiveTab;
   const [viewMode, setViewMode] = useState<ViewMode>("card");
   const [students, setStudents] = useState<Student[]>(INITIAL_STUDENTS);
   const [permissions, setPermissions] =
@@ -420,9 +428,13 @@ export function SecurityApp() {
           sessionResult.value &&
           (sessionResult.value as { user?: AppUser | null }).user
         ) {
-          setCurrentUser(
-            (sessionResult.value as { user: AppUser }).user
-          );
+          const restoredUser = (sessionResult.value as { user: AppUser }).user;
+          const restoredNav = readPersistedNavigation(restoredUser);
+          setRawActiveTab(restoredNav.tab);
+          setAdminSubTab(restoredNav.adminSubTab);
+          setHealthSubTab(restoredNav.healthSubTab);
+          setViewMode(restoredNav.viewMode);
+          setCurrentUser(restoredUser);
         }
       })
       .finally(() => {
@@ -432,6 +444,16 @@ export function SecurityApp() {
       cancelled = true;
     };
   }, [applySnapshot]);
+
+  useEffect(() => {
+    if (!sessionChecked || !currentUser) return;
+    writePersistedNavigation({
+      tab: activeTab,
+      adminSubTab,
+      healthSubTab,
+      viewMode,
+    });
+  }, [sessionChecked, currentUser, activeTab, adminSubTab, healthSubTab, viewMode]);
 
   useEffect(() => {
     if (!currentUser || syncMode !== "database") return;
@@ -911,8 +933,11 @@ export function SecurityApp() {
         syncMode={syncMode}
         onLogin={(user) => {
           resetUserFilters();
+          clearPersistedNavigation();
           setCurrentUser(user);
           setActiveTab("beranda");
+          setAdminSubTab("santri");
+          setHealthSubTab("UKS");
           if (syncMode === "database") {
             void syncFromServer(false);
           }
@@ -968,6 +993,10 @@ export function SecurityApp() {
     });
     if (!confirmed) return;
     resetUserFilters();
+    clearPersistedNavigation();
+    setActiveTab("beranda");
+    setAdminSubTab("santri");
+    setHealthSubTab("UKS");
     setCurrentUser(null);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
@@ -4967,6 +4996,8 @@ export function SecurityApp() {
               users={users}
               canEdit={hasHealthEdit}
               referenceNowIso={nowIso}
+              subTab={healthSubTab}
+              onSubTabChange={setHealthSubTab}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               onSelectStudent={setSelectedStudentId}
@@ -5004,6 +5035,8 @@ export function SecurityApp() {
               violationLocations={violationLocations}
               healthFacilities={healthFacilities}
               securitySettings={securitySettings}
+              subTab={adminSubTab}
+              onSubTabChange={setAdminSubTab}
               onSaveStudent={handleSaveStudent}
               onBulkUpdateStudents={handleBulkUpdateStudents}
               onDeleteStudent={handleDeleteStudent}
