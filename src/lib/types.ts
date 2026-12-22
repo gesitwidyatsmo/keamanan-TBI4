@@ -47,6 +47,56 @@ export interface Student {
   qrToken: string;
   currentStatus: StudentPresenceStatus;
   totalPoints: number;
+  isActive?: boolean;
+}
+
+export interface MasterClassItem {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface MasterRoomItem {
+  id: string;
+  dormitory: string;
+  room: string;
+  isActive: boolean;
+}
+
+export interface PunishmentTemplateItem {
+  id: string;
+  title: string;
+  description?: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface ViolationTypeItem {
+  id: string;
+  title: string;
+  severity: ViolationSeverity;
+  points: number;
+  defaultSanction?: string;
+  recommendParentCall: boolean;
+  isActive: boolean;
+}
+
+export interface ViolationLocationItem {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface HealthFacilityItem {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface SecuritySettings {
+  sp1Points: number;
+  sp2Points: number;
+  sp3Points: number;
 }
 
 export interface PermissionRecord {

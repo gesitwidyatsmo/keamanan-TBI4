@@ -1,10 +1,17 @@
 import type {
   AppUser,
+  HealthFacilityItem,
+  MasterClassItem,
+  MasterRoomItem,
   MedicalTreatmentRecord,
   PermissionRecord,
+  PunishmentTemplateItem,
+  SecuritySettings,
   Student,
   UksVisitRecord,
+  ViolationLocationItem,
   ViolationRecord,
+  ViolationTypeItem,
 } from "@/lib/types";
 
 export const INITIAL_USERS: AppUser[] = [
@@ -521,3 +528,159 @@ export const STANDARD_PUNISHMENTS = [
   "Panggilan Pembina / Wali Asrama",
   "Panggilan Orang Tua & Surat Peringatan (SP)",
 ];
+
+export const COMPANION_PRESETS = [
+  "Petugas UKS",
+  "Petugas Keamanan",
+  "Pembina Kamar",
+  "Orang Tua / Wali Santri",
+  "Driver Pondok",
+];
+
+export const INITIAL_SECURITY_SETTINGS: SecuritySettings = {
+  sp1Points: 20,
+  sp2Points: 35,
+  sp3Points: 50,
+};
+
+export const INITIAL_MASTER_CLASSES: MasterClassItem[] = CLASS_NAMES.map(
+  (name, idx) => ({
+    id: `cls-${idx + 1}`,
+    name,
+    isActive: true,
+  })
+);
+
+export const INITIAL_MASTER_ROOMS: MasterRoomItem[] = (() => {
+  const seen = new Set<string>();
+  const rooms: MasterRoomItem[] = [];
+  let seq = 1;
+  for (const s of GENERATED.students) {
+    const key = `${s.dormitory}::${s.room}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rooms.push({
+      id: `rm-${seq}`,
+      dormitory: s.dormitory,
+      room: s.room,
+      isActive: true,
+    });
+    seq += 1;
+  }
+  return rooms.sort((a, b) => {
+    const d = a.dormitory.localeCompare(b.dormitory);
+    if (d !== 0) return d;
+    return a.room.localeCompare(b.room);
+  });
+})();
+
+export const INITIAL_PUNISHMENT_TEMPLATES: PunishmentTemplateItem[] =
+  STANDARD_PUNISHMENTS.map((title, idx) => ({
+    id: `pun-${idx + 1}`,
+    title,
+    description: "",
+    isDefault: idx === 1,
+    isActive: true,
+  }));
+
+export const INITIAL_VIOLATION_TYPES: ViolationTypeItem[] = [
+  {
+    id: "vtype-1",
+    title: "Tidak mengikuti sholat subuh berjamaah",
+    severity: "RINGAN",
+    points: 5,
+    defaultSanction: "Teguran Lisan & Pembinaan",
+    recommendParentCall: false,
+    isActive: true,
+  },
+  {
+    id: "vtype-2",
+    title: "Terlambat masuk kelas pagi",
+    severity: "RINGAN",
+    points: 5,
+    defaultSanction: "Teguran Lisan & Pembinaan",
+    recommendParentCall: false,
+    isActive: true,
+  },
+  {
+    id: "vtype-3",
+    title: "Tidak memakai seragam lengkap saat apel pagi",
+    severity: "RINGAN",
+    points: 10,
+    defaultSanction: "Piket Kebersihan Masjid / Halaman (1 Hari)",
+    recommendParentCall: false,
+    isActive: true,
+  },
+  {
+    id: "vtype-4",
+    title: "Terlambat kembali ke asrama setelah jam belajar",
+    severity: "RINGAN",
+    points: 10,
+    defaultSanction: "Piket Kebersihan Masjid / Halaman (1 Hari)",
+    recommendParentCall: false,
+    isActive: true,
+  },
+  {
+    id: "vtype-5",
+    title: "Gaduh di asrama setelah jam istirahat",
+    severity: "RINGAN",
+    points: 10,
+    defaultSanction: "Teguran Lisan & Pembinaan",
+    recommendParentCall: false,
+    isActive: true,
+  },
+  {
+    id: "vtype-6",
+    title: "Terlambat kembali dari izin",
+    severity: "SEDANG",
+    points: 20,
+    defaultSanction: "Piket Kebersihan Lingkungan (3 Hari)",
+    recommendParentCall: false,
+    isActive: true,
+  },
+  {
+    id: "vtype-7",
+    title: "Keluar lingkungan pondok tanpa surat izin",
+    severity: "BERAT",
+    points: 35,
+    defaultSanction: "Panggilan Pembina / Wali Asrama",
+    recommendParentCall: true,
+    isActive: true,
+  },
+  {
+    id: "vtype-8",
+    title: "Membawa ponsel tanpa izin pengasuh",
+    severity: "BERAT",
+    points: 35,
+    defaultSanction: "Panggilan Orang Tua & Surat Peringatan (SP)",
+    recommendParentCall: true,
+    isActive: true,
+  },
+];
+
+export const INITIAL_VIOLATION_LOCATIONS: ViolationLocationItem[] = [
+  "Pos Gerbang Utama",
+  "Gerbang Belakang",
+  "Asrama",
+  "Masjid Utama",
+  "Area Sekolah",
+  "Lapangan Utama",
+  "Kantin",
+  "Area Pondok",
+].map((name, idx) => ({
+  id: `loc-${idx + 1}`,
+  name,
+  isActive: true,
+}));
+
+export const INITIAL_HEALTH_FACILITIES: HealthFacilityItem[] = [
+  "Klinik Pratama Medika",
+  "Puskesmas Kecamatan",
+  "RSUD / IGD Terdekat",
+  "UKS Pondok",
+  "Dokter Praktik Umum",
+].map((name, idx) => ({
+  id: `fac-${idx + 1}`,
+  name,
+  isActive: true,
+}));

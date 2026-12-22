@@ -86,6 +86,12 @@ function handlePopState(event: PopStateEvent) {
 
 function handleKeyDown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
+  if (
+    typeof document !== "undefined" &&
+    document.body.classList.contains("swal2-shown")
+  ) {
+    return;
+  }
   const top = overlayStack[overlayStack.length - 1];
   if (top) {
     event.preventDefault();

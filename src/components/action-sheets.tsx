@@ -14,8 +14,11 @@ import type {
   PermissionCategory,
   PermissionRecord,
   PunishmentStatus,
+  PunishmentTemplateItem,
   Student,
+  ViolationLocationItem,
   ViolationSeverity,
+  ViolationTypeItem,
 } from "@/lib/types";
 import {
   computeLateMinutes,
@@ -27,7 +30,13 @@ import {
 import { uploadViolationPhoto } from "@/lib/image-upload";
 import { STANDARD_PUNISHMENTS } from "@/lib/mock-data";
 import { useOverlayClose } from "@/lib/use-overlay-close";
+import {
+  buildSwalDetailHtml,
+  swalConfirm,
+  swalSuccess,
+} from "@/lib/sweetalert";
 import { StudentPicker } from "@/components/student-picker";
+import { OptionSelectWithOther } from "@/components/option-select-with-other";
 
 interface NewPermissionSheetProps {
   open: boolean;
@@ -42,7 +51,7 @@ interface NewPermissionSheetProps {
     reason: string;
     exitAt: string;
     expectedReturnAt: string;
-  }) => Promise<void> | void;
+  }) => Promise<boolean | void> | boolean | void;
 }
 
 export function NewPermissionSheet({
@@ -82,7 +91,7 @@ export function NewPermissionSheet({
     if (!studentId || !destination.trim() || !reason.trim() || saving) return;
     setSaving(true);
     try {
-      await onSubmit({
+      const ok = await onSubmit({
         studentId,
         category,
         destination: destination.trim(),
@@ -90,6 +99,7 @@ export function NewPermissionSheet({
         exitAt: fromWibDateTimeInput(exitLocal),
         expectedReturnAt: fromWibDateTimeInput(expectedReturnLocal),
       });
+      if (ok === false) return;
       setDestination("");
       setReason("");
       onClose();
@@ -236,6 +246,7 @@ export function NewPermissionSheet({
 interface CheckInSheetProps {
   permission: PermissionRecord | null;
   student: Student | null;
+  punishmentTemplates?: PunishmentTemplateItem[];
   referenceNowIso: string;
   onClose: () => void;
   onConfirm: (data: {
@@ -245,20 +256,29 @@ interface CheckInSheetProps {
     punishmentDecision: string | null;
     punishmentStatus: PunishmentStatus;
     notes: string;
-  }) => Promise<void> | void;
+  }) => Promise<boolean | void> | boolean | void;
 }
 
 export function CheckInSheet({
   permission,
   student,
+  punishmentTemplates = [],
   referenceNowIso,
   onClose,
   onConfirm,
 }: CheckInSheetProps) {
-  const [selectedPunishment, setSelectedPunishment] = useState(
-    STANDARD_PUNISHMENTS[1]
-  );
-  const [customPunishment, setCustomPunishment] = useState("");
+  const activePunishments = punishmentTemplates.filter((p) => p.isActive);
+  const punishmentOptions = (
+    activePunishments.length > 0
+      ? activePunishments.map((p) => p.title)
+      : STANDARD_PUNISHMENTS
+  ).map((title) => ({ value: title, label: title }));
+  const defaultPunishment =
+    activePunishments.find((p) => p.isDefault)?.title ??
+    punishmentOptions[0]?.value ??
+    STANDARD_PUNISHMENTS[1];
+
+  const [selectedPunishment, setSelectedPunishment] = useState(defaultPunishment);
   const [punishmentStatus, setPunishmentStatus] =
     useState<Exclude<PunishmentStatus, "TIDAK_ADA">>("BELUM_DIJALANKAN");
   const [notes, setNotes] = useState("");
@@ -279,12 +299,11 @@ export function CheckInSheet({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
-    const finalDecision = isLate
-      ? customPunishment.trim() || selectedPunishment
-      : null;
+    if (isLate && !selectedPunishment.trim()) return;
+    const finalDecision = isLate ? selectedPunishment.trim() : null;
     setSaving(true);
     try {
-      await onConfirm({
+      const ok = await onConfirm({
         permissionId: permission.id,
         actualReturnAt: referenceNowIso,
         lateMinutes,
@@ -292,7 +311,7 @@ export function CheckInSheet({
         punishmentStatus: isLate ? punishmentStatus : "TIDAK_ADA",
         notes: notes.trim(),
       });
-      setCustomPunishment("");
+      if (ok === false) return;
       setNotes("");
       onClose();
     } finally {
@@ -372,43 +391,16 @@ export function CheckInSheet({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-rose-900">
-                  Pilih Keputusan Hukuman
-                </label>
-                <div className="space-y-1.5">
-                  {STANDARD_PUNISHMENTS.map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPunishment(item);
-                        setCustomPunishment("");
-                      }}
-                      className={`w-full rounded-xl border px-3 py-2.5 text-left text-xs font-medium min-h-[42px] transition-colors ${
-                        !customPunishment && selectedPunishment === item
-                          ? "border-rose-600 bg-white text-rose-900 ring-1 ring-rose-600"
-                          : "border-rose-200/80 bg-white/70 text-slate-700 hover:bg-white"
-                      }`}
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-rose-900">
-                  Atau Tulis Hukuman Khusus (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={customPunishment}
-                  onChange={(e) => setCustomPunishment(e.target.value)}
-                  placeholder="Contoh: Membersihkan aula & setor hafalan..."
-                  className="h-11 w-full rounded-xl border border-rose-200 bg-white px-3 text-sm focus:border-rose-600 focus:outline-none"
-                />
-              </div>
+              <OptionSelectWithOther
+                label="Pilih Keputusan Hukuman"
+                mode="list"
+                accent="rose"
+                options={punishmentOptions}
+                value={selectedPunishment}
+                onChange={setSelectedPunishment}
+                otherOptionLabel="Lainnya (tulis hukuman khusus)..."
+                otherInputPlaceholder="Contoh: Membersihkan aula & setor hafalan..."
+              />
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-rose-900">
@@ -493,6 +485,9 @@ export function CheckInSheet({
 interface NewViolationSheetProps {
   open: boolean;
   students: Student[];
+  violationTypes?: ViolationTypeItem[];
+  violationLocations?: ViolationLocationItem[];
+  punishmentTemplates?: PunishmentTemplateItem[];
   defaultStudentId?: string;
   referenceNowIso: string;
   onClose: () => void;
@@ -507,27 +502,43 @@ interface NewViolationSheetProps {
     sanction: string;
     photoUrl: string | null;
     photoPublicId: string | null;
-  }) => Promise<void> | void;
+  }) => Promise<boolean | void> | boolean | void;
 }
 
 export function NewViolationSheet({
   open,
   students,
+  violationTypes = [],
+  violationLocations = [],
+  punishmentTemplates = [],
   defaultStudentId = "",
   referenceNowIso,
   onClose,
   onSubmit,
 }: NewViolationSheetProps) {
+  const activeTypes = violationTypes.filter((v) => v.isActive);
+  const activeLocations = violationLocations.filter((l) => l.isActive);
+  const activePunishments = punishmentTemplates.filter((p) => p.isActive);
+
+  const firstType = activeTypes[0];
   const [studentId, setStudentId] = useState(defaultStudentId);
-  const [severity, setSeverity] = useState<ViolationSeverity>("RINGAN");
-  const [points, setPoints] = useState(10);
+  const [severity, setSeverity] = useState<ViolationSeverity>(
+    firstType?.severity ?? "RINGAN"
+  );
+  const [points, setPoints] = useState(firstType?.points ?? 10);
   const [occurredLocal, setOccurredLocal] = useState(
     toWibDateTimeInput(referenceNowIso)
   );
-  const [title, setTitle] = useState("");
-  const [location, setLocation] = useState("Area Pondok / Asrama");
+  const [title, setTitle] = useState(firstType?.title ?? "");
+  const [location, setLocation] = useState(
+    activeLocations[0]?.name ?? "Area Pondok"
+  );
   const [description, setDescription] = useState("");
-  const [sanction, setSanction] = useState(STANDARD_PUNISHMENTS[0]);
+  const [sanction, setSanction] = useState(
+    firstType?.defaultSanction ||
+      activePunishments[0]?.title ||
+      STANDARD_PUNISHMENTS[0]
+  );
 
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoPublicId, setPhotoPublicId] = useState<string | null>(null);
@@ -541,6 +552,28 @@ export function NewViolationSheet({
   });
 
   if (!open) return null;
+
+  const selectedMasterType = activeTypes.find((t) => t.title === title);
+
+  const violationOptions = activeTypes.map((vt) => ({
+    value: vt.title,
+    label: vt.title,
+    hint: `${vt.severity} • +${vt.points} poin${
+      vt.recommendParentCall ? " • Panggil Ortu" : ""
+    }`,
+  }));
+
+  const locationOptions = (
+    activeLocations.length > 0
+      ? activeLocations.map((l) => l.name)
+      : ["Pos Gerbang Utama", "Asrama", "Masjid Utama", "Area Pondok"]
+  ).map((name) => ({ value: name, label: name }));
+
+  const sanctionOptions = (
+    activePunishments.length > 0
+      ? activePunishments.map((p) => p.title)
+      : STANDARD_PUNISHMENTS
+  ).map((s) => ({ value: s, label: s }));
 
   const handleSeverityChange = (next: ViolationSeverity) => {
     setSeverity(next);
@@ -583,7 +616,7 @@ export function NewViolationSheet({
     }
     setSaving(true);
     try {
-      await onSubmit({
+      const ok = await onSubmit({
         studentId,
         title: title.trim(),
         severity,
@@ -595,6 +628,7 @@ export function NewViolationSheet({
         photoUrl,
         photoPublicId,
       });
+      if (ok === false) return;
       setTitle("");
       setDescription("");
       setPhotoUrl(null);
@@ -659,47 +693,64 @@ export function NewViolationSheet({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Jenis Pelanggaran (Tingkat)
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { value: "RINGAN", label: "Ringan (10)" },
-                  { value: "SEDANG", label: "Sedang (20)" },
-                  { value: "BERAT", label: "Berat (35)" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleSeverityChange(opt.value)}
-                  className={`min-h-[44px] rounded-xl border px-2 text-xs font-semibold ${
-                    severity === opt.value
-                      ? "border-rose-600 bg-rose-50 text-rose-800"
-                      : "border-slate-200 bg-white text-slate-700"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <OptionSelectWithOther
+            label="Pilih Jenis Pelanggaran"
+            accent="rose"
+            options={violationOptions}
+            value={title}
+            onChange={(nextTitle) => {
+              setTitle(nextTitle);
+              const matched = activeTypes.find((vt) => vt.title === nextTitle);
+              if (matched) {
+                setSeverity(matched.severity);
+                setPoints(matched.points);
+                if (matched.defaultSanction) {
+                  setSanction(matched.defaultSanction);
+                }
+              }
+            }}
+            selectPlaceholder="Pilih jenis pelanggaran..."
+            otherOptionLabel="Lainnya (ketik pelanggaran lain)..."
+            otherInputPlaceholder="Contoh: Keluar tanpa izin saat jam pelajaran..."
+          />
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="col-span-2 space-y-1.5">
+          {selectedMasterType?.recommendParentCall && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <span>
+                Pelanggaran ini bertanda{" "}
+                <strong>Rekomendasi Panggil Orang Tua</strong>.
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div className="sm:col-span-3 space-y-1.5">
               <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Pelanggaran
+                Tingkat Pelanggaran
               </label>
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Contoh: Keluar tanpa izin"
-                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-teal-600 focus:outline-none"
-              />
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { value: "RINGAN", label: "Ringan" },
+                    { value: "SEDANG", label: "Sedang" },
+                    { value: "BERAT", label: "Berat" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleSeverityChange(opt.value)}
+                    className={`min-h-[44px] rounded-xl border px-2 text-xs font-semibold ${
+                      severity === opt.value
+                        ? "border-rose-600 bg-rose-50 text-rose-800"
+                        : "border-slate-200 bg-white text-slate-700"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -708,7 +759,7 @@ export function NewViolationSheet({
               <input
                 type="number"
                 min={1}
-                max={100}
+                max={200}
                 value={points}
                 onChange={(e) => setPoints(Number(e.target.value))}
                 className="h-11 w-full rounded-xl border border-slate-300 px-3 font-mono text-sm focus:border-teal-600 focus:outline-none"
@@ -716,17 +767,16 @@ export function NewViolationSheet({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Lokasi Kejadian
-            </label>
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </div>
+          <OptionSelectWithOther
+            label="Lokasi Kejadian"
+            accent="rose"
+            options={locationOptions}
+            value={location}
+            onChange={setLocation}
+            selectPlaceholder="Pilih lokasi kejadian..."
+            otherOptionLabel="Lainnya (ketik lokasi lain)..."
+            otherInputPlaceholder="Contoh: Kantin Belakang / Ruang Kelas IX..."
+          />
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -741,18 +791,16 @@ export function NewViolationSheet({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Tindak Lanjut / Sanksi
-            </label>
-            <input
-              type="text"
-              required
-              value={sanction}
-              onChange={(e) => setSanction(e.target.value)}
-              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-teal-600 focus:outline-none"
-            />
-          </div>
+          <OptionSelectWithOther
+            label="Tindak Lanjut / Sanksi"
+            accent="rose"
+            options={sanctionOptions}
+            value={sanction}
+            onChange={setSanction}
+            selectPlaceholder="Pilih tindak lanjut / sanksi..."
+            otherOptionLabel="Lainnya (ketik sanksi khusus)..."
+            otherInputPlaceholder="Contoh: Membersihkan aula 3 hari & hafalan..."
+          />
 
           {/* Foto Bukti Pelanggaran (Cloudinary + kompresi otomatis) */}
           <div className="space-y-2">
@@ -776,10 +824,42 @@ export function NewViolationSheet({
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      const selectedStu = students.find(
+                        (s) => s.id === studentId
+                      );
+                      const confirmed = await swalConfirm({
+                        title: "Hapus Foto Bukti?",
+                        html: buildSwalDetailHtml(
+                          "Foto bukti berikut akan dihapus dari form pelanggaran:",
+                          [
+                            {
+                              label: "Santri",
+                              value: selectedStu
+                                ? `${selectedStu.name} (${selectedStu.room})`
+                                : "Belum dipilih",
+                            },
+                            {
+                              label: "Pelanggaran",
+                              value: title.trim() || "(Belum diisi)",
+                            },
+                            {
+                              label: "Lampiran",
+                              value: photoNotice || "Foto bukti pelanggaran",
+                            },
+                          ]
+                        ),
+                        confirmButtonText: "Ya, Hapus Foto",
+                        tone: "danger",
+                      });
+                      if (!confirmed) return;
                       setPhotoUrl(null);
                       setPhotoPublicId(null);
                       setPhotoNotice("");
+                      await swalSuccess(
+                        "Foto Dihapus",
+                        "Foto bukti pelanggaran berhasil dihapus."
+                      );
                     }}
                     className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                   >
@@ -842,25 +922,35 @@ interface BulkPunishmentSheetProps {
   open: boolean;
   selectedCount: number;
   activeOutCount: number;
+  punishmentTemplates?: PunishmentTemplateItem[];
   onClose: () => void;
   onSubmit: (data: {
     punishmentDecision: string;
     punishmentStatus: Exclude<PunishmentStatus, "TIDAK_ADA">;
     alsoConfirmArrival: boolean;
-  }) => Promise<void> | void;
+  }) => Promise<boolean | void> | boolean | void;
 }
 
 export function BulkPunishmentSheet({
   open,
   selectedCount,
   activeOutCount,
+  punishmentTemplates = [],
   onClose,
   onSubmit,
 }: BulkPunishmentSheetProps) {
-  const [selectedPunishment, setSelectedPunishment] = useState(
-    STANDARD_PUNISHMENTS[1]
-  );
-  const [customPunishment, setCustomPunishment] = useState("");
+  const activePunishments = punishmentTemplates.filter((p) => p.isActive);
+  const punishmentOptions = (
+    activePunishments.length > 0
+      ? activePunishments.map((p) => p.title)
+      : STANDARD_PUNISHMENTS
+  ).map((title) => ({ value: title, label: title }));
+  const defaultPunishment =
+    activePunishments.find((p) => p.isDefault)?.title ??
+    punishmentOptions[0]?.value ??
+    STANDARD_PUNISHMENTS[1];
+
+  const [selectedPunishment, setSelectedPunishment] = useState(defaultPunishment);
   const [punishmentStatus, setPunishmentStatus] =
     useState<Exclude<PunishmentStatus, "TIDAK_ADA">>("BELUM_DIJALANKAN");
   const [alsoConfirmArrival, setAlsoConfirmArrival] = useState(true);
@@ -874,16 +964,16 @@ export function BulkPunishmentSheet({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const decision = customPunishment.trim() || selectedPunishment;
+    const decision = selectedPunishment.trim();
     if (!decision || saving) return;
     setSaving(true);
     try {
-      await onSubmit({
+      const ok = await onSubmit({
         punishmentDecision: decision,
         punishmentStatus,
         alsoConfirmArrival,
       });
-      setCustomPunishment("");
+      if (ok === false) return;
       onClose();
     } finally {
       setSaving(false);
@@ -924,43 +1014,16 @@ export function BulkPunishmentSheet({
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto px-4 py-4 space-y-4 md:px-6"
         >
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Pilih Keputusan Hukuman
-            </label>
-            <div className="space-y-1.5">
-              {STANDARD_PUNISHMENTS.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => {
-                    setSelectedPunishment(item);
-                    setCustomPunishment("");
-                  }}
-                  className={`w-full rounded-xl border px-3 py-2.5 text-left text-xs font-medium min-h-[42px] transition-colors ${
-                    !customPunishment && selectedPunishment === item
-                      ? "border-rose-600 bg-rose-50 text-rose-900 ring-1 ring-rose-600"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Atau Tulis Hukuman Khusus (Opsional)
-            </label>
-            <input
-              type="text"
-              value={customPunishment}
-              onChange={(e) => setCustomPunishment(e.target.value)}
-              placeholder="Contoh: Membersihkan aula & setor hafalan..."
-              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-rose-600 focus:outline-none"
-            />
-          </div>
+          <OptionSelectWithOther
+            label="Pilih Keputusan Hukuman"
+            mode="list"
+            accent="rose"
+            options={punishmentOptions}
+            value={selectedPunishment}
+            onChange={setSelectedPunishment}
+            otherOptionLabel="Lainnya (tulis hukuman khusus)..."
+            otherInputPlaceholder="Contoh: Membersihkan aula & setor hafalan..."
+          />
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -1033,7 +1096,7 @@ interface BulkPermissionSheetProps {
     reason: string;
     exitAt: string;
     expectedReturnAt: string;
-  }) => Promise<void> | void;
+  }) => Promise<boolean | void> | boolean | void;
 }
 
 export function BulkPermissionSheet({
@@ -1071,13 +1134,14 @@ export function BulkPermissionSheet({
     if (!destination.trim() || !reason.trim() || saving) return;
     setSaving(true);
     try {
-      await onSubmit({
+      const ok = await onSubmit({
         category,
         destination: destination.trim(),
         reason: reason.trim(),
         exitAt: fromWibDateTimeInput(exitLocal),
         expectedReturnAt: fromWibDateTimeInput(expectedReturnLocal),
       });
+      if (ok === false) return;
       onClose();
     } finally {
       setSaving(false);

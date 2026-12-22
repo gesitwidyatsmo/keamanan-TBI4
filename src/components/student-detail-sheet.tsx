@@ -18,10 +18,16 @@ import {
 import type {
   MedicalTreatmentRecord,
   PermissionRecord,
+  SecuritySettings,
   Student,
   UksVisitRecord,
   ViolationRecord,
+  ViolationTypeItem,
 } from "@/lib/types";
+import {
+  DEFAULT_SECURITY_SETTINGS,
+  evaluateStudentPointStatus,
+} from "@/lib/point-thresholds";
 import {
   formatDateTimeWIB,
   formatDayDateWIB,
@@ -42,6 +48,8 @@ interface StudentDetailSheetProps {
   violations: ViolationRecord[];
   uksVisits: UksVisitRecord[];
   medicalTreatments: MedicalTreatmentRecord[];
+  violationTypes?: ViolationTypeItem[];
+  securitySettings?: SecuritySettings;
   canEditSecurity: boolean;
   onClose: () => void;
   onQuickViolation: (studentId: string) => void;
@@ -57,6 +65,8 @@ export function StudentDetailSheet({
   violations,
   uksVisits,
   medicalTreatments,
+  violationTypes = [],
+  securitySettings = DEFAULT_SECURITY_SETTINGS,
   canEditSecurity,
   onClose,
   onQuickViolation,
@@ -104,7 +114,13 @@ export function StudentDetailSheet({
     (p) => p.status === "SEDANG_DI_LUAR"
   );
 
-  const highPointsAlert = student.totalPoints >= 30;
+  const pointEval = evaluateStudentPointStatus(
+    student.totalPoints,
+    studentViolations,
+    violationTypes,
+    securitySettings
+  );
+  const highPointsAlert = pointEval.level !== "AMAN";
   const totalHealthCount = studentUks.length + studentTreatments.length;
 
   return (
@@ -188,12 +204,43 @@ export function StudentDetailSheet({
           </div>
 
           {highPointsAlert && (
-            <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <p>
-                <span className="font-semibold">Perlu Pembinaan / SP:</span>{" "}
-                Poin pelanggaran santri telah melewati ambang batas 30 poin.
-              </p>
+            <div
+              className={`flex flex-col gap-2.5 rounded-2xl border px-3.5 py-3 text-xs ${
+                pointEval.recommendParentCall
+                  ? "border-rose-300 bg-rose-50 text-rose-900"
+                  : pointEval.level === "SP2"
+                    ? "border-orange-200 bg-orange-50 text-orange-900"
+                    : "border-amber-200 bg-amber-50 text-amber-900"
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    pointEval.recommendParentCall
+                      ? "text-rose-600"
+                      : pointEval.level === "SP2"
+                        ? "text-orange-600"
+                        : "text-amber-600"
+                  }`}
+                />
+                <div className="space-y-0.5">
+                  <p className="font-bold">{pointEval.label}</p>
+                  <p>{pointEval.reasonText}</p>
+                </div>
+              </div>
+              {pointEval.recommendParentCall && student.guardianPhone && (
+                <a
+                  href={`https://wa.me/${student.guardianPhone}?text=${encodeURIComponent(
+                    `Assalamu'alaikum ${student.guardianName}, kami dari bagian Keamanan Pondok menginformasikan kondisi poin kedisiplinan ananda ${student.name} (${student.className}) telah mencapai ${student.totalPoints} poin (${pointEval.label}). Mohon koordinasi dan kehadiran wali santri untuk pembinaan bersama. Terima kasih.`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center justify-center gap-1.5 self-start rounded-xl bg-rose-600 px-3 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  Hubungi Orang Tua / Wali Sekarang
+                </a>
+              )}
             </div>
           )}
 

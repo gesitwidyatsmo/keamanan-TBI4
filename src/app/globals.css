@@ -34,3 +34,240 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* SweetAlert2 center-modal theme */
+.swal2-container {
+  z-index: 9999;
+}
+
+.swal2-popup.app-swal-popup {
+  width: min(94vw, 440px);
+  padding: 24px 20px 20px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--foreground);
+  font-family: var(--font-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
+  box-shadow: 0 24px 60px -16px rgba(15, 23, 42, 0.28);
+}
+
+.swal2-title.app-swal-title {
+  padding: 0;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+
+.swal2-html-container.app-swal-text {
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #475569;
+}
+
+.app-swal-summary-wrap {
+  text-align: left;
+}
+
+.app-swal-summary-lead {
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.app-swal-summary {
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background-color: #f8fafc;
+  padding: 10px 12px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.app-swal-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px dashed #e2e8f0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.app-swal-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.app-swal-row:first-child {
+  padding-top: 0;
+}
+
+.app-swal-row-label {
+  flex-shrink: 0;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.app-swal-row-value {
+  min-width: 0;
+  text-align: right;
+  color: #0f172a;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.swal2-actions.app-swal-actions {
+  width: 100%;
+  margin-top: 18px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.swal2-popup .app-swal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 120px;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+  box-shadow:
+    0 2px 6px -1px rgba(15, 23, 42, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.1s ease;
+}
+
+.swal2-popup .app-swal-btn:active {
+  transform: scale(0.98);
+}
+
+.swal2-popup .app-swal-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.swal2-popup .app-swal-btn:focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.swal2-popup .app-swal-btn-primary {
+  background-color: #0f766e;
+  border-color: #0d655e;
+  color: #ffffff;
+}
+
+.swal2-popup .app-swal-btn-primary:hover {
+  background-color: #115e59;
+  border-color: #0f524d;
+  box-shadow: 0 4px 10px -2px rgba(15, 118, 110, 0.35);
+}
+
+.swal2-popup .app-swal-btn-danger {
+  background-color: #e11d48;
+  border-color: #be123c;
+  color: #ffffff;
+}
+
+.swal2-popup .app-swal-btn-danger:hover {
+  background-color: #be123c;
+  border-color: #9f1239;
+  box-shadow: 0 4px 10px -2px rgba(225, 29, 72, 0.35);
+}
+
+.swal2-popup .app-swal-btn-success {
+  background-color: #059669;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.swal2-popup .app-swal-btn-success:hover {
+  background-color: #047857;
+  border-color: #065f46;
+  box-shadow: 0 4px 10px -2px rgba(5, 150, 105, 0.35);
+}
+
+.swal2-popup .app-swal-btn-amber {
+  background-color: #d97706;
+  border-color: #b45309;
+  color: #ffffff;
+}
+
+.swal2-popup .app-swal-btn-amber:hover {
+  background-color: #b45309;
+  border-color: #92400e;
+  box-shadow: 0 4px 10px -2px rgba(217, 119, 6, 0.35);
+}
+
+.swal2-popup .app-swal-btn-neutral {
+  background-color: #475569;
+  border-color: #334155;
+  color: #ffffff;
+}
+
+.swal2-popup .app-swal-btn-neutral:hover {
+  background-color: #334155;
+  border-color: #1e293b;
+  box-shadow: 0 4px 10px -2px rgba(51, 65, 85, 0.3);
+}
+
+.swal2-popup .app-swal-btn-cancel {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.swal2-popup .app-swal-btn-cancel:hover {
+  background-color: #e2e8f0;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.swal2-loader {
+  border-color: #0f766e transparent #0f766e transparent;
+}
+
+.swal2-icon.swal2-success {
+  border-color: #a7f3d0;
+  color: #059669;
+}
+
+.swal2-icon.swal2-error {
+  border-color: #fecdd3;
+  color: #e11d48;
+}
+
+.swal2-icon.swal2-warning {
+  border-color: #fde68a;
+  color: #d97706;
+}
+
+.swal2-icon.swal2-info {
+  border-color: #99f6e4;
+  color: #0f766e;
+}
+
+.swal2-timer-progress-bar {
+  background: rgba(15, 118, 110, 0.45);
+}

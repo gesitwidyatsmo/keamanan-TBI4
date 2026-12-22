@@ -4,23 +4,37 @@ import {
   normalizeAdvisorRooms,
 } from "@/lib/advisor-scope";
 import {
+  INITIAL_HEALTH_FACILITIES,
+  INITIAL_MASTER_CLASSES,
+  INITIAL_MASTER_ROOMS,
   INITIAL_MEDICAL_TREATMENTS,
   INITIAL_PERMISSIONS,
+  INITIAL_PUNISHMENT_TEMPLATES,
+  INITIAL_SECURITY_SETTINGS,
   INITIAL_STUDENTS,
   INITIAL_UKS_VISITS,
   INITIAL_USERS,
   INITIAL_VIOLATIONS,
+  INITIAL_VIOLATION_LOCATIONS,
+  INITIAL_VIOLATION_TYPES,
 } from "@/lib/mock-data";
 import type {
   AdvisorRoom,
   AppRole,
   AppUser,
+  HealthFacilityItem,
+  MasterClassItem,
+  MasterRoomItem,
   MedicalTreatmentRecord,
   PermissionRecord,
   PunishmentStatus,
+  PunishmentTemplateItem,
+  SecuritySettings,
   Student,
   UksVisitRecord,
+  ViolationLocationItem,
   ViolationRecord,
+  ViolationTypeItem,
 } from "@/lib/types";
 
 let seedInFlight: Promise<void> | null = null;
@@ -219,6 +233,108 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         skipDuplicates: true,
       });
     }
+
+    const [
+      classCount,
+      roomCount,
+      punishCount,
+      vtypeCount,
+      vlocCount,
+      facCount,
+      settingCount,
+    ] = await Promise.all([
+      prisma.masterClass.count(),
+      prisma.masterRoom.count(),
+      prisma.punishmentTemplate.count(),
+      prisma.violationType.count(),
+      prisma.violationLocation.count(),
+      prisma.healthFacility.count(),
+      prisma.securitySetting.count(),
+    ]);
+
+    if (classCount === 0) {
+      await prisma.masterClass.createMany({
+        data: INITIAL_MASTER_CLASSES.map((c) => ({
+          id: c.id,
+          name: c.name,
+          isActive: c.isActive,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    if (roomCount === 0) {
+      await prisma.masterRoom.createMany({
+        data: INITIAL_MASTER_ROOMS.map((r) => ({
+          id: r.id,
+          dormitory: r.dormitory,
+          room: r.room,
+          isActive: r.isActive,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    if (punishCount === 0) {
+      await prisma.punishmentTemplate.createMany({
+        data: INITIAL_PUNISHMENT_TEMPLATES.map((p) => ({
+          id: p.id,
+          title: p.title,
+          description: p.description ?? null,
+          isDefault: p.isDefault,
+          isActive: p.isActive,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    if (vtypeCount === 0) {
+      await prisma.violationType.createMany({
+        data: INITIAL_VIOLATION_TYPES.map((vt) => ({
+          id: vt.id,
+          title: vt.title,
+          severity: vt.severity,
+          points: vt.points,
+          defaultSanction: vt.defaultSanction ?? null,
+          recommendParentCall: vt.recommendParentCall,
+          isActive: vt.isActive,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    if (vlocCount === 0) {
+      await prisma.violationLocation.createMany({
+        data: INITIAL_VIOLATION_LOCATIONS.map((vl) => ({
+          id: vl.id,
+          name: vl.name,
+          isActive: vl.isActive,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    if (facCount === 0) {
+      await prisma.healthFacility.createMany({
+        data: INITIAL_HEALTH_FACILITIES.map((hf) => ({
+          id: hf.id,
+          name: hf.name,
+          isActive: hf.isActive,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    if (settingCount === 0) {
+      await prisma.securitySetting.create({
+        data: {
+          id: "default",
+          sp1Points: INITIAL_SECURITY_SETTINGS.sp1Points,
+          sp2Points: INITIAL_SECURITY_SETTINGS.sp2Points,
+          sp3Points: INITIAL_SECURITY_SETTINGS.sp3Points,
+        },
+      });
+    }
   })();
 
   try {
@@ -275,6 +391,13 @@ export interface SyncSnapshot {
   violations?: ViolationRecord[];
   uksVisits?: UksVisitRecord[];
   medicalTreatments?: MedicalTreatmentRecord[];
+  masterClasses?: MasterClassItem[];
+  masterRooms?: MasterRoomItem[];
+  punishmentTemplates?: PunishmentTemplateItem[];
+  violationTypes?: ViolationTypeItem[];
+  violationLocations?: ViolationLocationItem[];
+  healthFacilities?: HealthFacilityItem[];
+  securitySettings?: SecuritySettings;
 }
 
 export async function fetchSnapshotFromDb(
@@ -341,38 +464,58 @@ export async function fetchSnapshotFromDb(
     ? { studentId: { in: scopedStudentIds } }
     : undefined;
 
-  const [dbPermissions, dbViolations, dbUksVisits, dbTreatments] =
-    await Promise.all([
-      prisma.permission.findMany({
-        where: studentFilter,
-        include: {
-          approvedBy: { select: { name: true } },
-          checkedInBy: { select: { name: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.violation.findMany({
-        where: studentFilter,
-        include: {
-          recordedBy: { select: { name: true } },
-        },
-        orderBy: { occurredAt: "desc" },
-      }),
-      prisma.uksVisit.findMany({
-        where: studentFilter,
-        include: {
-          recordedBy: { select: { name: true } },
-        },
-        orderBy: { enteredAt: "desc" },
-      }),
-      prisma.medicalTreatment.findMany({
-        where: studentFilter,
-        include: {
-          recordedBy: { select: { name: true } },
-        },
-        orderBy: { treatedAt: "desc" },
-      }),
-    ]);
+  const [
+    dbPermissions,
+    dbViolations,
+    dbUksVisits,
+    dbTreatments,
+    dbClasses,
+    dbRooms,
+    dbPunishments,
+    dbViolationTypes,
+    dbLocations,
+    dbFacilities,
+    dbSettings,
+  ] = await Promise.all([
+    prisma.permission.findMany({
+      where: studentFilter,
+      include: {
+        approvedBy: { select: { name: true } },
+        checkedInBy: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.violation.findMany({
+      where: studentFilter,
+      include: {
+        recordedBy: { select: { name: true } },
+      },
+      orderBy: { occurredAt: "desc" },
+    }),
+    prisma.uksVisit.findMany({
+      where: studentFilter,
+      include: {
+        recordedBy: { select: { name: true } },
+      },
+      orderBy: { enteredAt: "desc" },
+    }),
+    prisma.medicalTreatment.findMany({
+      where: studentFilter,
+      include: {
+        recordedBy: { select: { name: true } },
+      },
+      orderBy: { treatedAt: "desc" },
+    }),
+    prisma.masterClass.findMany({ orderBy: { name: "asc" } }),
+    prisma.masterRoom.findMany({
+      orderBy: [{ dormitory: "asc" }, { room: "asc" }],
+    }),
+    prisma.punishmentTemplate.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.violationType.findMany({ orderBy: { title: "asc" } }),
+    prisma.violationLocation.findMany({ orderBy: { name: "asc" } }),
+    prisma.healthFacility.findMany({ orderBy: { name: "asc" } }),
+    prisma.securitySetting.findUnique({ where: { id: "default" } }),
+  ]);
 
   return {
     users,
@@ -388,6 +531,7 @@ export async function fetchSnapshotFromDb(
       qrToken: s.qrToken,
       currentStatus: s.currentStatus,
       totalPoints: s.totalPoints,
+      isActive: s.isActive,
     })),
     permissions: dbPermissions.map((p) => ({
       id: p.id,
@@ -442,5 +586,49 @@ export async function fetchSnapshotFromDb(
       followUp: m.followUp ?? undefined,
       recordedBy: m.recordedBy?.name ?? "Petugas UKS",
     })),
+    masterClasses: dbClasses.map((c) => ({
+      id: c.id,
+      name: c.name,
+      isActive: c.isActive,
+    })),
+    masterRooms: dbRooms.map((r) => ({
+      id: r.id,
+      dormitory: r.dormitory,
+      room: r.room,
+      isActive: r.isActive,
+    })),
+    punishmentTemplates: dbPunishments.map((p) => ({
+      id: p.id,
+      title: p.title,
+      description: p.description ?? undefined,
+      isDefault: p.isDefault,
+      isActive: p.isActive,
+    })),
+    violationTypes: dbViolationTypes.map((vt) => ({
+      id: vt.id,
+      title: vt.title,
+      severity: vt.severity,
+      points: vt.points,
+      defaultSanction: vt.defaultSanction ?? undefined,
+      recommendParentCall: vt.recommendParentCall,
+      isActive: vt.isActive,
+    })),
+    violationLocations: dbLocations.map((vl) => ({
+      id: vl.id,
+      name: vl.name,
+      isActive: vl.isActive,
+    })),
+    healthFacilities: dbFacilities.map((hf) => ({
+      id: hf.id,
+      name: hf.name,
+      isActive: hf.isActive,
+    })),
+    securitySettings: dbSettings
+      ? {
+          sp1Points: dbSettings.sp1Points,
+          sp2Points: dbSettings.sp2Points,
+          sp3Points: dbSettings.sp3Points,
+        }
+      : INITIAL_SECURITY_SETTINGS,
   };
 }

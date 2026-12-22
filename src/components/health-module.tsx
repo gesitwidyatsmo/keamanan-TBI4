@@ -12,6 +12,8 @@ import {
   X,
 } from "lucide-react";
 import type {
+  AppUser,
+  HealthFacilityItem,
   MedicalTreatmentRecord,
   Student,
   UksStatus,
@@ -22,14 +24,15 @@ import {
   fromWibDateTimeInput,
   toWibDateTimeInput,
 } from "@/lib/format";
+import { COMPANION_PRESETS } from "@/lib/mock-data";
 import { UksStatusBadge } from "@/components/status-badge";
 import { useOverlayClose } from "@/lib/use-overlay-close";
 import { useInfiniteSlice } from "@/lib/use-infinite-slice";
 import { StudentPicker } from "@/components/student-picker";
+import { OptionSelectWithOther } from "@/components/option-select-with-other";
 import { ViewModeToggle, type ViewMode } from "@/components/view-mode-toggle";
 import {
   BulkActionBar,
-  BulkConfirmModal,
   SelectAllCheckbox,
 } from "@/components/bulk-action-bar";
 
@@ -37,6 +40,8 @@ interface HealthModuleProps {
   students: Student[];
   uksVisits: UksVisitRecord[];
   medicalTreatments: MedicalTreatmentRecord[];
+  healthFacilities?: HealthFacilityItem[];
+  users?: AppUser[];
   canEdit: boolean;
   referenceNowIso: string;
   viewMode?: ViewMode;
@@ -49,12 +54,12 @@ interface HealthModuleProps {
     illnessNote: string;
     status: UksStatus;
     notes: string;
-  }) => Promise<void> | void;
-  onUpdateUksStatus: (visitId: string, status: UksStatus) => void;
+  }) => Promise<boolean | void> | boolean | void;
+  onUpdateUksStatus: (visitId: string, status: UksStatus) => Promise<boolean | void> | void;
   onBulkUpdateUksStatus?: (
     visitIds: string[],
     status: UksStatus
-  ) => Promise<void> | void;
+  ) => Promise<boolean | void> | boolean | void;
   onCreateMedicalTreatment: (data: {
     studentId: string;
     treatedAt: string;
@@ -63,13 +68,15 @@ interface HealthModuleProps {
     treatment: string;
     companion: string;
     followUp: string;
-  }) => Promise<void> | void;
+  }) => Promise<boolean | void> | boolean | void;
 }
 
 export function HealthModule({
   students,
   uksVisits,
   medicalTreatments,
+  healthFacilities = [],
+  users = [],
   canEdit,
   referenceNowIso,
   viewMode: controlledViewMode,
@@ -82,16 +89,13 @@ export function HealthModule({
 }: HealthModuleProps) {
   const [subTab, setSubTab] = useState<"UKS" | "BEROBAT">("UKS");
   const [search, setSearch] = useState("");
+  const [facilityFilter, setFacilityFilter] = useState("SEMUA");
   const [localViewMode, setLocalViewMode] = useState<ViewMode>("card");
   const [selectedUksIds, setSelectedUksIds] = useState<Set<string>>(
     () => new Set()
   );
   const [uksSheetOpen, setUksSheetOpen] = useState(false);
   const [medSheetOpen, setMedSheetOpen] = useState(false);
-  const [pendingUksStatus, setPendingUksStatus] = useState<UksStatus | null>(
-    null
-  );
-  const [bulkSaving, setBulkSaving] = useState(false);
 
   const viewMode = controlledViewMode ?? localViewMode;
   const setViewMode = onViewModeChange ?? setLocalViewMode;
@@ -138,10 +142,23 @@ export function HealthModule({
       );
   }, [uksVisits, search, studentMap]);
 
+  const facilityFilterOptions = useMemo(() => {
+    const set = new Set<string>(
+      healthFacilities.filter((f) => f.isActive).map((f) => f.name)
+    );
+    medicalTreatments.forEach((m) => {
+      if (m.facility.trim()) set.add(m.facility.trim());
+    });
+    return ["SEMUA", ...Array.from(set).sort((a, b) => a.localeCompare(b))];
+  }, [healthFacilities, medicalTreatments]);
+
   const filteredTreatments = useMemo(() => {
     const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return [...medicalTreatments]
       .filter((m) => {
+        if (facilityFilter !== "SEMUA" && m.facility !== facilityFilter) {
+          return false;
+        }
         if (terms.length === 0) return true;
         const stu = studentMap.get(m.studentId);
         const haystack = [
@@ -151,6 +168,7 @@ export function HealthModule({
           m.facility,
           m.complaint,
           m.treatment,
+          m.companion,
         ]
           .filter(Boolean)
           .join(" ")
@@ -161,7 +179,7 @@ export function HealthModule({
         (a, b) =>
           new Date(b.treatedAt).getTime() - new Date(a.treatedAt).getTime()
       );
-  }, [medicalTreatments, search, studentMap]);
+  }, [medicalTreatments, search, facilityFilter, studentMap]);
 
   const {
     visibleItems: uksVisibleItems,
@@ -225,22 +243,18 @@ export function HealthModule({
     });
   };
 
-  const handleBulkUksStatus = async () => {
-    if (!pendingUksStatus) return;
+  const handleBulkUksStatus = async (status: UksStatus) => {
     const ids = Array.from(selectedUksIds);
     if (ids.length === 0) return;
-    setBulkSaving(true);
-    try {
-      if (onBulkUpdateUksStatus) {
-        await onBulkUpdateUksStatus(ids, pendingUksStatus);
-      } else {
-        ids.forEach((id) => onUpdateUksStatus(id, pendingUksStatus));
+    if (onBulkUpdateUksStatus) {
+      const ok = await onBulkUpdateUksStatus(ids, status);
+      if (ok !== false) {
+        setSelectedUksIds(new Set());
       }
-      setSelectedUksIds(new Set());
-      setPendingUksStatus(null);
-    } finally {
-      setBulkSaving(false);
+      return;
     }
+    ids.forEach((id) => void onUpdateUksStatus(id, status));
+    setSelectedUksIds(new Set());
   };
 
   return (
@@ -403,6 +417,32 @@ export function HealthModule({
         </div>
         <ViewModeToggle value={viewMode} onChange={setViewMode} />
       </div>
+
+      {subTab === "BEROBAT" && facilityFilterOptions.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter Fasilitas Kesehatan"
+            value={facilityFilter}
+            onChange={(e) => setFacilityFilter(e.target.value)}
+            className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 focus:border-sky-600 focus:outline-none"
+          >
+            {facilityFilterOptions.map((fac) => (
+              <option key={fac} value={fac}>
+                {fac === "SEMUA" ? "Semua Fasilitas Kesehatan" : fac}
+              </option>
+            ))}
+          </select>
+          {facilityFilter !== "SEMUA" && (
+            <button
+              type="button"
+              onClick={() => setFacilityFilter("SEMUA")}
+              className="text-xs font-semibold text-rose-600 hover:underline"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Subtab Content */}
       {subTab === "UKS" ? (
@@ -784,38 +824,17 @@ export function HealthModule({
               id: "uks-sembuh",
               label: "Tandai Sembuh",
               tone: "success",
-              onClick: () => setPendingUksStatus("SEMBUH"),
+              onClick: () => void handleBulkUksStatus("SEMBUH"),
             },
             {
               id: "uks-rujuk",
               label: "Rujuk Berobat",
               tone: "amber",
-              onClick: () => setPendingUksStatus("DIRUJUK"),
+              onClick: () => void handleBulkUksStatus("DIRUJUK"),
             },
           ]}
         />
       )}
-
-      <BulkConfirmModal
-        open={Boolean(pendingUksStatus)}
-        title={
-          pendingUksStatus === "SEMBUH"
-            ? `Tandai ${selectedUksIds.size.toLocaleString("id-ID")} Santri Sembuh?`
-            : `Rujuk Berobat ${selectedUksIds.size.toLocaleString("id-ID")} Santri?`
-        }
-        description={
-          pendingUksStatus === "SEMBUH"
-            ? "Status kunjungan UKS terpilih akan diubah menjadi Sudah Keluar / Sembuh."
-            : "Status kunjungan UKS terpilih akan diubah menjadi Dirujuk Berobat."
-        }
-        confirmLabel={
-          pendingUksStatus === "SEMBUH" ? "Ya, Tandai Sembuh" : "Ya, Rujuk"
-        }
-        tone={pendingUksStatus === "SEMBUH" ? "success" : "amber"}
-        isLoading={bulkSaving}
-        onCancel={() => setPendingUksStatus(null)}
-        onConfirm={handleBulkUksStatus}
-      />
 
       {/* Modal Input UKS */}
       {uksSheetOpen && (
@@ -831,6 +850,8 @@ export function HealthModule({
       {medSheetOpen && (
         <NewTreatmentSheet
           students={students}
+          healthFacilities={healthFacilities}
+          users={users}
           referenceNowIso={referenceNowIso}
           onClose={() => setMedSheetOpen(false)}
           onSubmit={onCreateMedicalTreatment}
@@ -870,7 +891,7 @@ function NewUksSheet({
     if (!studentId || !illnessNote.trim() || saving) return;
     setSaving(true);
     try {
-      await onSubmit({
+      const ok = await onSubmit({
         studentId,
         enteredAt: fromWibDateTimeInput(enteredLocal),
         exitedAt: exitedLocal ? fromWibDateTimeInput(exitedLocal) : null,
@@ -878,6 +899,7 @@ function NewUksSheet({
         status,
         notes: notes.trim(),
       });
+      if (ok === false) return;
       onClose();
     } finally {
       setSaving(false);
@@ -1022,23 +1044,63 @@ function NewUksSheet({
 
 function NewTreatmentSheet({
   students,
+  healthFacilities = [],
+  users = [],
   referenceNowIso,
   onClose,
   onSubmit,
 }: {
   students: Student[];
+  healthFacilities?: HealthFacilityItem[];
+  users?: AppUser[];
   referenceNowIso: string;
   onClose: () => void;
   onSubmit: HealthModuleProps["onCreateMedicalTreatment"];
 }) {
+  const activeFacilities = healthFacilities.filter((f) => f.isActive);
+  const facilityOptions = (
+    activeFacilities.length > 0
+      ? activeFacilities.map((f) => f.name)
+      : [
+          "Klinik Pratama Medika",
+          "Puskesmas Kecamatan",
+          "RSUD / IGD Terdekat",
+          "UKS Pondok",
+        ]
+  ).map((name) => ({ value: name, label: name }));
+
+  const companionOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: Array<{ value: string; label: string; hint?: string }> = [];
+    for (const preset of COMPANION_PRESETS) {
+      seen.add(preset.toLowerCase());
+      opts.push({ value: preset, label: preset });
+    }
+    for (const u of users) {
+      if (!u.isActive) continue;
+      if (seen.has(u.name.toLowerCase())) continue;
+      seen.add(u.name.toLowerCase());
+      opts.push({
+        value: u.name,
+        label: u.name,
+        hint: u.roles.join("/"),
+      });
+    }
+    return opts;
+  }, [users]);
+
   const [studentId, setStudentId] = useState("");
   const [treatedLocal, setTreatedLocal] = useState(
     toWibDateTimeInput(referenceNowIso)
   );
-  const [facility, setFacility] = useState("Klinik Pratama Medika");
+  const [facility, setFacility] = useState(
+    facilityOptions[0]?.value ?? "Klinik Pratama Medika"
+  );
   const [complaint, setComplaint] = useState("");
   const [treatment, setTreatment] = useState("");
-  const [companion, setCompanion] = useState("Petugas UKS / Keamanan");
+  const [companion, setCompanion] = useState(
+    companionOptions[0]?.value ?? "Petugas UKS"
+  );
   const [followUp, setFollowUp] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -1051,7 +1113,7 @@ function NewTreatmentSheet({
     if (!studentId || !complaint.trim() || !treatment.trim() || saving) return;
     setSaving(true);
     try {
-      await onSubmit({
+      const ok = await onSubmit({
         studentId,
         treatedAt: fromWibDateTimeInput(treatedLocal),
         facility: facility.trim() || "Klinik / Puskesmas",
@@ -1060,6 +1122,7 @@ function NewTreatmentSheet({
         companion: companion.trim() || "Petugas UKS",
         followUp: followUp.trim(),
       });
+      if (ok === false) return;
       onClose();
     } finally {
       setSaving(false);
@@ -1107,33 +1170,29 @@ function NewTreatmentSheet({
             label="Nama Santri"
           />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Tanggal & Jam Berobat
-              </label>
-              <input
-                type="datetime-local"
-                required
-                value={treatedLocal}
-                onChange={(e) => setTreatedLocal(e.target.value)}
-                className="h-11 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-sky-600 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Fasilitas Kesehatan
-              </label>
-              <input
-                type="text"
-                required
-                value={facility}
-                onChange={(e) => setFacility(e.target.value)}
-                placeholder="Klinik / Puskesmas / RSUD"
-                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
-              />
-            </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Tanggal & Jam Berobat
+            </label>
+            <input
+              type="datetime-local"
+              required
+              value={treatedLocal}
+              onChange={(e) => setTreatedLocal(e.target.value)}
+              className="h-11 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-sky-600 focus:outline-none"
+            />
           </div>
+
+          <OptionSelectWithOther
+            label="Fasilitas Kesehatan"
+            accent="sky"
+            options={facilityOptions}
+            value={facility}
+            onChange={setFacility}
+            selectPlaceholder="Pilih fasilitas kesehatan..."
+            otherOptionLabel="Lainnya (ketik nama klinik / RS)..."
+            otherInputPlaceholder="Contoh: RS Islam / Dokter Spesialis..."
+          />
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -1163,30 +1222,28 @@ function NewTreatmentSheet({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Pendamping
-              </label>
-              <input
-                type="text"
-                value={companion}
-                onChange={(e) => setCompanion(e.target.value)}
-                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Tindak Lanjut (Opsional)
-              </label>
-              <input
-                type="text"
-                value={followUp}
-                onChange={(e) => setFollowUp(e.target.value)}
-                placeholder="Kontrol ulang, pantau makan..."
-                className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
-              />
-            </div>
+          <OptionSelectWithOther
+            label="Pendamping Berobat"
+            accent="sky"
+            options={companionOptions}
+            value={companion}
+            onChange={setCompanion}
+            selectPlaceholder="Pilih pendamping..."
+            otherOptionLabel="Lainnya (ketik nama pendamping)..."
+            otherInputPlaceholder="Contoh: Kakak kandung / Ustadz piket..."
+          />
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Tindak Lanjut (Opsional)
+            </label>
+            <input
+              type="text"
+              value={followUp}
+              onChange={(e) => setFollowUp(e.target.value)}
+              placeholder="Kontrol ulang, pantau makan..."
+              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-sky-600 focus:outline-none"
+            />
           </div>
 
           <button

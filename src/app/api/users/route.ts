@@ -116,3 +116,60 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export async function PATCH(request: Request) {
+  try {
+    const body = (await request.json()) as {
+      id?: string;
+      isActive?: boolean;
+    };
+
+    if (!body.id || typeof body.isActive !== "boolean") {
+      return NextResponse.json(
+        { error: "ID petugas dan status aktif wajib diisi." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.user.update({
+      where: { id: body.id },
+      data: { isActive: body.isActive },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      syncedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error("[api/users] PATCH error:", err);
+    return NextResponse.json(
+      { error: "Gagal mengubah status aktif petugas." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const body = (await request.json()) as { id?: string };
+    if (!body.id) {
+      return NextResponse.json(
+        { error: "ID petugas wajib diisi." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.user.delete({ where: { id: body.id } });
+
+    return NextResponse.json({
+      ok: true,
+      syncedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error("[api/users] DELETE error:", err);
+    return NextResponse.json(
+      { error: "Gagal menghapus akun petugas." },
+      { status: 500 }
+    );
+  }
+}

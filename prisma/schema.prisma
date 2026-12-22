@@ -109,6 +109,7 @@ model Student {
   qrToken       String                @unique
   currentStatus StudentPresenceStatus @default(DI_PONDOK)
   totalPoints   Int                   @default(0)
+  isActive      Boolean               @default(true)
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
 
@@ -215,5 +216,63 @@ model PunishmentTemplate {
   title       String
   description String?  @db.Text
   isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MasterClass {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MasterRoom {
+  id        String   @id @default(cuid())
+  dormitory String
+  room      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dormitory, room])
+  @@index([dormitory])
+}
+
+model ViolationType {
+  id                  String            @id @default(cuid())
+  title               String            @unique
+  severity            ViolationSeverity @default(RINGAN)
+  points              Int               @default(10)
+  defaultSanction     String?           @db.Text
+  recommendParentCall Boolean           @default(false)
+  isActive            Boolean           @default(true)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+}
+
+model ViolationLocation {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model HealthFacility {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SecuritySetting {
+  id        String   @id @default("default")
+  sp1Points Int      @default(20)
+  sp2Points Int      @default(35)
+  sp3Points Int      @default(50)
+  updatedAt DateTime @updatedAt
 }

@@ -6,6 +6,7 @@ import type { AppUser } from "@/lib/types";
 import { formatAdvisorRoomLabel } from "@/lib/advisor-scope";
 import { BrandLogo } from "@/components/brand-logo";
 import { RoleBadge } from "@/components/status-badge";
+import { swalError } from "@/lib/sweetalert";
 
 interface LoginScreenProps {
   users: AppUser[];
@@ -40,7 +41,9 @@ export function LoginScreen({
       });
       const data = (await res.json()) as { user?: AppUser; error?: string };
       if (!res.ok || !data.user) {
-        setError(data.error || "Username atau password tidak sesuai.");
+        const message = data.error || "Username atau password tidak sesuai.";
+        setError(message);
+        await swalError("Login Gagal", message);
         return;
       }
       onLogin(data.user);
@@ -53,7 +56,10 @@ export function LoginScreen({
           u.password === password
       );
       if (!found) {
-        setError("Username atau password tidak sesuai (password demo: 123).");
+        const message =
+          "Username atau password tidak sesuai (password demo: 123).";
+        setError(message);
+        await swalError("Login Gagal", message);
         return;
       }
       onLogin(found);
@@ -71,9 +77,14 @@ export function LoginScreen({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ quickLoginUserId: user.id }),
       });
-      const data = (await res.json()) as { user?: AppUser };
+      const data = (await res.json()) as { user?: AppUser; error?: string };
       if (res.ok && data.user) {
         onLogin(data.user);
+        return;
+      }
+      if (data.error) {
+        setError(data.error);
+        await swalError("Login Gagal", data.error);
         return;
       }
     } catch {
