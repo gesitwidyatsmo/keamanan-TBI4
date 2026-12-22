@@ -71,7 +71,7 @@ export const INITIAL_USERS: AppUser[] = [
 		username: 'admin',
 		phone: '6281211110005',
 		password: '123',
-		roles: ['KEAMANAN', 'KESEHATAN', 'PEMBINA', 'ADMIN'],
+		roles: ['ADMIN'],
 		assignedRooms: [],
 		isActive: true,
 	},
